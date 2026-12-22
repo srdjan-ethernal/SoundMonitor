@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "soundmonitor",
+      "runtimeExecutable": "dotnet",
+      "runtimeArgs": ["run", "-c", "Release", "--project", "src/SoundMonitor.Web/SoundMonitor.Web.csproj", "--launch-profile", "http"],
+      "port": 5400
+    }
+  ]
+}

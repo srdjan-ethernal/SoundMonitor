@@ -1,0 +1,39 @@
+@page "/teams"
+@implements IDisposable
+@inject Station Station
+
+<PageTitle>Teams – Sound Monitor</PageTitle>
+
+<div class="ranger">
+    <h1>Alarms for teams</h1>
+    <p class="hint">@Station.Active.Site.Name</p>
+    @if (_open.Count == 0) { <p class="empty">There are no open alarms.</p> }
+    @foreach (var a in _open)
+    {
+        <article class="call @a.Priority.ToString().ToLower()" @key="a.Id">
+            <h2>@a.Outcome.Class.Name()</h2>
+            <p>@a.At.ToString("HH:mm:ss"), @a.Priority.Name().ToLower(), @a.State.Name().ToLower()</p>
+            @if (a.Outcome.Fix is { } f)
+            {
+                <p class="big">@Station.Active.Site.Where(f.At)</p>
+                <p>Within @Words.M(f.RadiusM). @if (a.Team is { } t) { <text>@t.Name is nearest, @Words.M(a.TeamM) in a straight line.</text> }</p>
+                @if (Station.Active.Site.MapLink(f.At) is { } link) { <a class="nav" href="@link" target="_blank" rel="noopener">Open in Google Maps</a> }
+            }
+            else { <p class="big">Near sensor @a.Outcome.NearestSensor</p><p>Too few sensors heard it for an exact location.@(a.Team is null ? "" : $" The nearest is {a.Team.Name}.")</p> }
+            <div class="acts">
+                @if (a.State == AlarmState.New) { <button class="main" @onclick="() => Station.Set(a.Id, AlarmState.Going)">On our way</button> }
+                <button @onclick="() => Station.Set(a.Id, AlarmState.Confirmed)">Confirmed</button>
+                <button @onclick="() => Station.Set(a.Id, AlarmState.False)">False alarm</button>
+            </div>
+        </article>
+    }
+</div>
+
+@code {
+    List<Alarm> _open = [];
+    protected override void OnInitialized() { Load(); Station.Changed += OnChanged; }
+    void OnChanged() => _ = InvokeAsync(() => { Load(); StateHasChanged(); });
+    void Load() => _open = [.. Station.Alarms.Where(a => a.State is AlarmState.New or AlarmState.Going)
+        .Where(a => a.Priority != Priority.Info).OrderBy(a => a.Priority).ThenByDescending(a => a.At)];
+    public void Dispose() => Station.Changed -= OnChanged;
+}

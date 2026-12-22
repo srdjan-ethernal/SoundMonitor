@@ -1,0 +1,162 @@
+@page "/"
+@implements IAsyncDisposable
+@inject Station Station
+@inject IJSRuntime Js
+
+<PageTitle>Control room – Sound Monitor</PageTitle>
+
+<div class="room">
+    <section class="mapside">
+        <h1 class="site">@_watch.Site.Name</h1>
+        <div class="tools">
+            <label>Sound
+                <select @bind="_kind" @bind:after="Redraw">
+                    @foreach (var k in Enum.GetValues<SoundKind>()) { <option value="@k">@k.Name()</option> }
+                </select>
+            </label>
+            <button class="main" @onclick="Random" disabled="@_busy">Play at a random place</button>
+            <label class="tick"><input type="checkbox" @bind="_cover" @bind:after="Redraw" /> Coverage</label>
+            <label class="tick"><input type="checkbox" @bind="_truth" @bind:after="Redraw" /> True location</label>
+        </div>
+        <canvas @ref="_canvas" class="map" aria-label="Map of the area with sensors and alarms"></canvas>
+        <p class="hint">@(_note ?? "Click the map to play a sound there. Drag sensors and teams to move them.")</p>
+        @if (_cover && _coverage is { } c)
+        {
+            <p class="legend">
+                <i style="background:#1d7a4f"></i> 4 or more sensors give the location (@Words.Pct(c.Share4))
+                <i style="background:#e0a100"></i> exactly 3 (@Words.Pct(c.Share3 - c.Share4))
+                <i style="background:#b3261e"></i> no location (@Words.Pct(1 - c.Share3))
+            </p>
+        }
+    </section>
+
+    <section class="list">
+        <div class="listhead">
+            <h2>Alarms</h2>
+            @if (_alarms.Count > 0) { <button class="link" @onclick="Station.Clear">Clear all</button> }
+        </div>
+        @if (_alarms.Count == 0) { <p class="empty">No alarms yet. Click the map to try it.</p> }
+        @foreach (var a in _alarms.Take(30))
+        {
+            <article class="alarm @a.Priority.ToString().ToLower() @(a.Id == _sel ? "sel" : "")" @key="a.Id">
+                <button class="pick" @onclick="() => Select(a.Id)">
+                    <b>@a.Outcome.Class.Name()</b>
+                    <time>@a.At.ToString("HH:mm:ss")</time>
+                    <span class="where">
+                        @if (a.Outcome.Fix is { } f)
+                        {
+                            <text>@($"Located ±{Words.M(f.RadiusM)}, {f.SensorsUsed} sensors")</text>
+                        }
+                        else if (a.Priority != Priority.Info) { <text>No exact location, loudest at @a.Outcome.NearestSensor</text> }
+                        else { <text>Not sent to teams</text> }
+                    </span>
+                    <span class="state">@(a.Priority == Priority.Info ? a.Priority.Name() : a.State.Name())</span>
+                </button>
+                @if (a.Id == _sel)
+                {
+                    <dl>
+                        @if (a.Outcome.Fix is { } g) { <dt>Coordinates</dt><dd>@_watch.Site.Where(g.At)</dd> }
+                        @if (a.Priority != Priority.Info && a.Team is { } tm) { <dt>Nearest team</dt><dd>@tm.Name, @Words.M(a.TeamM) in a straight line</dd> }
+                        <dt>Confidence in type</dt><dd>@Words.Pct(a.Outcome.Confidence)</dd>
+                        <dt>Heard by</dt><dd>@string.Join(", ", a.Outcome.Reports.Select(r => r.SensorId))</dd>
+                        <dt>Sound played</dt><dd>@a.Truth.Kind.Name()</dd>
+                        @if (a.ErrorM is { } e) { <dt>Actual error</dt><dd><b>@Words.M(e)</b></dd> }
+                    </dl>
+                }
+            </article>
+        }
+    </section>
+</div>
+
+@code {
+    ElementReference _canvas;
+    IJSObjectReference? _map;
+    DotNetObjectReference<Home>? _self;
+    IReadOnlyList<Alarm> _alarms = [];
+    SoundKind _kind = SoundKind.Rifle;
+    Watch _watch = null!;
+    Coverage? _coverage;
+    (string, Sensor[], SoundKind)? _covKey;
+    bool _cover, _truth = true, _busy;
+    int? _sel;
+    string? _note, _shown;
+
+    protected override void OnInitialized() { _watch = Station.Active; _alarms = Station.Alarms; }
+
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!first) return;
+        _self = DotNetObjectReference.Create(this);
+        var mod = await Js.InvokeAsync<IJSObjectReference>("import", "./map.js");
+        _map = await mod.InvokeAsync<IJSObjectReference>("create", _canvas, _self);
+        await mod.DisposeAsync();
+        Station.Changed += OnChanged;
+        await Redraw();
+    }
+
+    void OnChanged() => _ = InvokeAsync(async () => { _watch = Station.Active; _alarms = Station.Alarms; await Redraw(); StateHasChanged(); });
+
+    async Task Redraw()
+    {
+        if (_map is null) return;
+        var site = _watch.Site;
+        var sensors = site.Sensors;
+        if (_cover && (_covKey is not { } k || k.Item1 != site.Id || k.Item3 != _kind || !k.Item2.SequenceEqual(sensors)))
+        {
+            var kind = _kind; var w = _watch;
+            _coverage = await Task.Run(() => w.Planner.Cover(sensors, kind, site.Weather));
+            _covKey = (site.Id, sensors, kind);
+        }
+        var a = _alarms.FirstOrDefault(x => x.Id == _sel);
+        if (_shown != site.Id)
+        {
+            _shown = site.Id;
+            await _map.InvokeVoidAsync("terrain", _watch.Pipeline.Terrain.Heights, _watch.Pipeline.Terrain.Half, site.ZoneHalf, "Zone " + Words.Km(site.ZoneHalf));
+        }
+        await _map.InvokeVoidAsync("draw", new
+        {
+            sensors = sensors.Select(s => new { id = s.Id, x = s.At.X, y = s.At.Y, heard = a?.Outcome.Reports.Any(r => r.SensorId == s.Id) ?? false }),
+            teams = site.Teams.Select(t => new { name = t.Name, x = t.At.X, y = t.At.Y }),
+            cover = _cover ? _coverage!.Cells.Select(c => new[] { c.At.X, c.At.Y, c.Hears }) : null, coverHalf = site.ZoneHalf / 30,
+            fix = a?.Outcome.Fix is { } f ? new { x = f.At.X, y = f.At.Y, r = f.RadiusM } : null,
+            truth = _truth && a is not null ? new { x = a.Truth.At.X, y = a.Truth.At.Y } : null
+        });
+    }
+
+    async Task Select(int id) { _sel = _sel == id ? null : id; await Redraw(); }
+
+    Task Random()
+    {
+        var z = _watch.Site.ZoneHalf * 0.95;
+        return Play(new(z * (2 * System.Random.Shared.NextDouble() - 1), z * (2 * System.Random.Shared.NextDouble() - 1)));
+    }
+
+    [JSInvokable] public Task OnMapClick(double x, double y) => Play(new(x, y));
+    [JSInvokable] public void OnMoved(string kind, string id, double x, double y) => Station.Move(_watch.Site.Id, kind, id, new(x, y));
+
+    async Task Play(Pt at)
+    {
+        if (_busy || _map is null) return;
+        _busy = true; _sel = null; _note = "The sound is travelling to the sensors…";
+        StateHasChanged();
+        try
+        {
+            await Redraw();
+            await _map.InvokeVoidAsync("wave", at.X, at.Y);
+            var a = await Station.Simulate(_kind, at);
+            _alarms = Station.Alarms;
+            _sel = a?.Id;
+            _note = a is null ? "No sensor heard the sound." : null;
+            await Redraw();
+        }
+        finally { _busy = false; StateHasChanged(); }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Station.Changed -= OnChanged;
+        _self?.Dispose();
+        try { if (_map is not null) { await _map.InvokeVoidAsync("dispose"); await _map.DisposeAsync(); } }
+        catch (JSDisconnectedException) { }
+    }
+}

@@ -1,0 +1,9 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SoundMonitor.Core/SoundMonitor.Core.csproj" />
+    <Project Path="src/SoundMonitor.Web/SoundMonitor.Web.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SoundMonitor.Tests/SoundMonitor.Tests.csproj" />
+  </Folder>
+</Solution>

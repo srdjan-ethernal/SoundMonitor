@@ -1,0 +1,141 @@
+using SoundMonitor.Core;
+using SoundMonitor.Core.Field;
+using Xunit.Abstractions;
+
+namespace SoundMonitor.Tests;
+
+public sealed class FieldTests(ITestOutputHelper log) : IDisposable
+{
+    readonly string _dir = Directory.CreateTempSubdirectory("sm-field-").FullName;
+    public void Dispose() => Directory.Delete(_dir, true);
+
+    [Theory]
+    [InlineData(8000)] [InlineData(16000)] [InlineData(44100)] [InlineData(48000)]
+    public void Any_rate_and_fractional_start_give_the_same_signal(int rate)
+    {
+        // a 700 Hz tone and a 6 kHz one, which must disappear
+        var x = Enumerable.Range(0, rate * 3).Select(i => (float)(0.4 * Math.Sin(2 * Math.PI * 700 * i / rate)
+            + (rate > 12000 ? 0.4 * Math.Sin(2 * Math.PI * 6000 * i / rate) : 0))).ToArray();
+        var p = Path.Combine(_dir, "20270120_093000_SYNC.WAV");
+        WavFile.Write(p, x, rate);
+        var f = WavFile.Open(p);
+        Assert.Equal(new DateTime(2027, 1, 20, 9, 30, 0, DateTimeKind.Utc), f.StartUtc);
+        var from = 1.00013;
+        var y = f.Read(f.StartUtc.AddSeconds(from), 1)!;
+        Assert.Equal(8000, y.Length);
+        var worst = Enumerable.Range(0, y.Length).Max(i => Math.Abs(y[i] - 0.4 * Math.Sin(2 * Math.PI * 700 * (from + i / 8000.0))));
+        Assert.True(worst < 0.01, $"{rate}: {worst}");
+        Assert.Null(f.Read(f.StartUtc.AddSeconds(2.5), 1));
+        Assert.Null(f.Read(f.StartUtc.AddSeconds(-0.5), 1));
+    }
+
+    [Fact]
+    public void Example_trial_gives_the_known_places()
+    {
+        Example.Write(_dir);
+        var r = Analysis.Run(Trial.Load(_dir));
+        foreach (var x in r.Runs) log.WriteLine($"{x.Source.No} {x.Source.Graded} {x.Heard} err={x.ErrorM:0.0} r={x.Fix?.RadiusM:0} {x.Note}");
+        foreach (var b in r.Bins) log.WriteLine($"{b}");
+        foreach (var c in r.Criteria) log.WriteLine($"{c}");
+        log.WriteLine($"loss {r.LossDbPerKm:0.0} overall {r.Overall} false {r.FalseAlarms.Count}/{r.SilenceHours:0.00} h");
+        Assert.Equal(Verdict.Go, r.Overall);
+        Assert.Equal(15, r.Graded);
+        Assert.InRange(r.LossDbPerKm!.Value, 10, 30);
+        Assert.Empty(r.FalseAlarms);
+    }
+
+    [Fact]
+    public void Wrong_true_places_do_not_pass()
+    {
+        // locations in the log swapped: the calculation must not rely on them
+        Example.Write(_dir, silenceS: 0);
+        var p = Path.Combine(_dir, Trial.SourcesFile);
+        var lines = File.ReadAllLines(p);
+        var places = lines.Skip(1).Select(l => string.Join(';', l.Split(';')[4..6])).ToArray();
+        File.WriteAllLines(p, lines.Select((l, i) =>
+        {
+            if (i == 0) return l;
+            var c = l.Split(';');
+            var q = places[(i + 5) % 15].Split(';');
+            (c[4], c[5]) = (q[0], q[1]);
+            return string.Join(';', c);
+        }));
+        var r = Analysis.Run(Trial.Load(_dir));
+        log.WriteLine(string.Join(" | ", r.Criteria));
+        Assert.Equal(Verdict.Stop, r.Overall);
+    }
+
+    [Fact]
+    public void Clock_check_measures_the_offset()
+    {
+        foreach (var (id, ms) in new[] { ("S1", 0.0), ("S2", 0.5), ("S3", 4.0) })
+        {
+            var x = Synth.Background(new(NoiseDb: 0), id[1], 40).Select(v => v * 0.001f).ToArray();
+            var at = (int)Math.Round((20 + ms / 1000) * 8000);
+            for (var i = 0; i < 400; i++) x[at + i] += (float)(0.8 * Math.Exp(-i / 60.0) * Math.Cos(i * 0.9));
+            WavFile.Write(Path.Combine(Directory.CreateDirectory(Path.Combine(_dir, id)).FullName, "20270120_090000_SYNC.WAV"), x, 8000);
+        }
+        File.WriteAllText(Path.Combine(_dir, Trial.RecordersFile), "recorder,lat,lon\nS1,45,20\nS2,45,20\nS3,45,20\n");
+        File.WriteAllText(Path.Combine(_dir, Trial.SourcesFile), "no,kind,start\n1,clock check,2027-01-20 09:00:20Z\n");
+        Assert.Equal(4.0, Analysis.Run(Trial.Load(_dir)).Runs[0].SpreadMs!.Value, 0.3);
+    }
+
+    [Theory]
+    [InlineData("recorder;lat;lon\nS1;45;20\n", null, "At least 3")]
+    [InlineData(null, "no;kind;start\n1;plane;2027-01-20 10:00:00\n", "plane")]
+    [InlineData(null, "no;kind;start\n1;chainsaw;yesterday\n", "yesterday")]
+    [InlineData(null, "no;start\n1;2027-01-20 10:00:00\n", "kind")]
+    [InlineData("recorder;lat;lon\nS1;a;20\n", null, "not a number")]
+    public void Mistakes_in_the_tables_are_explained(string? recorders, string? sources, string expected)
+    {
+        Example.Write(_dir, silenceS: 0, repeats: 1);
+        if (recorders is not null) File.WriteAllText(Path.Combine(_dir, Trial.RecordersFile), recorders);
+        if (sources is not null) File.WriteAllText(Path.Combine(_dir, Trial.SourcesFile), sources);
+        Assert.Contains(expected, Assert.Throws<FieldException>(() => Trial.Load(_dir)).Message);
+    }
+
+    [Fact]
+    public void Excel_numbers_local_time_and_missing_recordings_work()
+    {
+        Example.Write(_dir, silenceS: 0, repeats: 1);
+        var p = Path.Combine(_dir, Trial.RecordersFile);
+        File.WriteAllText(p, File.ReadAllText(p).Replace('.', ',') + "S9;45,0;20,0;yes\n");
+        var q = Path.Combine(_dir, Trial.SourcesFile);
+        var local = new DateTime(2027, 1, 20, 9, 0, 18, DateTimeKind.Utc).ToLocalTime();
+        File.WriteAllText(q, File.ReadAllText(q).Replace("2027-01-20 09:00:18Z", local.ToString("d.M.yyyy. H:mm:ss", System.Globalization.CultureInfo.InvariantCulture)));
+        var t = Trial.Load(_dir);
+        Assert.Equal(5, t.Recorders.Count);
+        Assert.Contains(t.Warnings, w => w.StartsWith("S9"));
+        Assert.Equal(new DateTime(2027, 1, 20, 9, 0, 18, DateTimeKind.Utc), t.Sources[0].StartUtc);
+    }
+
+    [Fact]
+    public void Clap_on_a_meadow_is_located()
+    {
+        var o = new GeoOrigin(45, 20);
+        Pt[] net = [new(-50, -50), new(50, -50), new(50, 50), new(-50, 50), new(4, -6)];
+        Pt[] claps = [new(20, 10), new(-30, 25), new(5, -35), new(-20, -20), new(80, 30)];
+        var ci = System.Globalization.CultureInfo.InvariantCulture;
+        string G(Pt p) { var (a, b) = o.ToGeo(p); return string.Create(ci, $"{a:0.0000000},{b:0.0000000}"); }
+        var rec = "recorder,lat,lon\n"; var src = "no,kind,start,lat,lon,temperature\n";
+        for (var k = 0; k < claps.Length; k++) src += $"{k},clap,2027-01-20 09:0{k + 1}:00Z,{G(claps[k])},10\n";
+        for (var i = 0; i < net.Length; i++)
+        {
+            rec += $"S{i},{G(net[i])}\n";
+            var x = Synth.Background(new(NoiseDb: 0), i, 360).Select(v => v * 0.001f).ToArray();
+            for (var k = 0; k < claps.Length; k++)
+            {
+                var d = claps[k].To(net[i]);
+                var at = (int)Math.Round(((k + 1) * 60 + d / Acoustics.SpeedOfSound(10)) * 8000);
+                for (var j = 0; j < 300; j++) x[at + j] += (float)(8 / Math.Max(10, d) * Math.Exp(-j / 40.0) * Math.Cos(j * 0.9));
+            }
+            WavFile.Write(Path.Combine(Directory.CreateDirectory(Path.Combine(_dir, "S" + i)).FullName, "20270120_090000_SYNC.WAV"), x, 8000);
+        }
+        File.WriteAllText(Path.Combine(_dir, Trial.RecordersFile), rec);
+        File.WriteAllText(Path.Combine(_dir, Trial.SourcesFile), src);
+        var r = Analysis.Run(Trial.Load(_dir));
+        foreach (var x in r.Runs) log.WriteLine($"{x.Source.No} {x.Heard} err={x.ErrorM:0.0} {x.Note}");
+        Assert.All(r.Runs, x => Assert.True(x.ErrorM < 5, x.Source.No));
+        Assert.Equal(Verdict.NotMeasured, r.Overall);
+    }
+}

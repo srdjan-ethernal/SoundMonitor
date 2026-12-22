@@ -1,0 +1,73 @@
+@page "/plan"
+@inject Station Station
+@inject NavigationManager Nav
+
+<PageTitle>Sensor layout – Sound Monitor</PageTitle>
+
+<div class="plan">
+    <h1>How many sensors are needed</h1>
+    <p>For the site <b>@_w.Site.Name</b>, zone @Words.Km(_w.Site.ZoneHalf), the system chooses the sensor positions itself. For each number of sensors it then plays @(Shots(_kind)) sounds from random places through the whole process and measures the error.</p>
+    <div class="tools">
+        <label>Sound
+            <select @bind="_kind" disabled="@_busy">
+                @foreach (var k in Enum.GetValues<SoundKind>().Where(k => k != SoundKind.Thunder)) { <option value="@k">@k.Name()</option> }
+            </select>
+        </label>
+        <button class="main" @onclick="Run" disabled="@_busy">@(_busy ? "Calculating…" : "Calculate")</button>
+    </div>
+    @if (_rows.Count > 0)
+    {
+        <h2>@_done.Name()</h2>
+        <div class="scroll"><table>
+            <thead><tr><th>Sensors</th><th>Zone heard by 3 or more</th><th>Zone heard by 4 or more</th><th>Located</th><th>Correct type</th><th>Error, half are below</th><th>Error, 90% are below</th><th></th></tr></thead>
+            <tbody>
+                @foreach (var r in _rows)
+                {
+                    <tr><td><b>@r.Sensors</b></td><td>@Words.Pct(r.Share3)</td><td>@Words.Pct(r.Share4)</td>
+                        <td>@Words.Pct((double)r.Trial.Located / r.Trial.Shots)</td><td>@Words.Pct((double)r.Trial.RightClass / r.Trial.Shots)</td>
+                        <td>@Words.M(r.Trial.MedianM)</td><td>@Words.M(r.Trial.P90M)</td>
+                        <td><button @onclick="() => Apply(r.Sensors)">Show on map</button></td></tr>
+                }
+            </tbody>
+        </table></div>
+    }
+    <h2>What is included and what is not</h2>
+    <ul>
+        <li>For real sites the relief comes from satellite measurements (SRTM). Buildings and the echo between them are not included, so the numbers for urban areas are too good.</li>
+        <li>Included: blocking by hills, loss through the surroundings, noise, echo, the crack of a supersonic bullet, sensor clock and position error, wind, and a wrongly measured temperature.</li>
+        <li>Sound levels and losses are assumptions, so these are estimates. Only a field trial can prove the accuracy.</li>
+        <li>Chainsaws and vehicles have no sharp onset, so they are located by comparing clips from several sensors. Those sensors must send a 14-second clip (about 110 kB), which requires a mobile or Wi-Fi connection.</li>
+        <li>The vehicle does not move in the simulation. Locating a moving vehicle has not been tested yet.</li>
+        <li>Sound type recognition has been tested only on artificial sounds.</li>
+    </ul>
+</div>
+
+@code {
+    static int Shots(SoundKind k) => k is SoundKind.Chainsaw or SoundKind.Vehicle ? 60 : 150; // comparing clips takes longer
+    SoundKind _kind = SoundKind.Rifle, _done;
+    readonly List<PlanRow> _rows = [];
+    bool _busy;
+    Watch _w = null!;
+    protected override void OnInitialized() => _w = Station.Active;
+
+    async Task Run()
+    {
+        _busy = true; _rows.Clear(); _done = _kind;
+        var w = _w = Station.Active;
+        foreach (var n in new[] { 0.6, 0.8, 1, 1.3, 1.7 }.Select(f => Math.Max(4, (int)Math.Round(f * w.Site.Around.SensorsFor(w.Site.ZoneHalf, _done)))).Distinct())
+        {
+            _rows.Add(await Task.Run(() => w.Planner.Row(n, _done, w.Site.Weather, Shots(_done))));
+            StateHasChanged();
+        }
+        _busy = false;
+    }
+
+    async Task Apply(int n)
+    {
+        var w = _w;
+        var s = await Task.Run(() => w.Planner.Place(n, _done, w.Site.Weather));
+        Station.Update(w.Site.Id, x => x with { Sensors = [.. s] });
+        Station.Open(w.Site.Id);
+        Nav.NavigateTo("");
+    }
+}

@@ -1,0 +1,141 @@
+@page "/sites"
+@implements IDisposable
+@inject Station Station
+@inject ElevationService Elevation
+@inject NavigationManager Nav
+
+<PageTitle>Sites – Sound Monitor</PageTitle>
+
+<div class="plan">
+    <h1>Sites</h1>
+    <div class="scroll"><table class="sites">
+        <thead><tr><th>Name</th><th>Zone</th><th>Surroundings</th><th>Purpose</th><th>Sensors</th><th></th></tr></thead>
+        <tbody>
+            @foreach (var s in _sites)
+            {
+                <tr @key="s.Id"><td><b>@s.Name</b></td><td>@Words.Km(s.ZoneHalf)</td><td>@s.Around.Name()</td><td>@s.Purpose.Name()</td><td>@s.Sensors.Length</td>
+                    <td class="row">
+                        @if (s.Id == _active.Id) { <span>Open now</span> } else { <button @onclick="() => Station.Open(s.Id)">Open</button> }
+                        @if (_sites.Count > 1)
+                        {
+                            <button @onclick="() => Delete(s.Id)">@(_delete == s.Id ? "Confirm delete" : "Delete")</button>
+                        }
+                    </td></tr>
+            }
+        </tbody>
+    </table></div>
+
+    <h2>Settings: @_active.Name</h2>
+    <div class="cols">
+        <fieldset>
+            <legend>What to do when heard</legend>
+            @foreach (var c in Enum.GetValues<SoundClass>().Where(c => c != SoundClass.Unknown))
+            {
+                <label>@c.Name()
+                    <select value="@_active.Rules.GetValueOrDefault(c, Priority.Check)" @onchange="e => Rule(c, Enum.Parse<Priority>((string)e.Value!))">
+                        @foreach (var p in Enum.GetValues<Priority>()) { <option value="@p">@p.Name()</option> }
+                    </select>
+                </label>
+            }
+        </fieldset>
+        <fieldset>
+            <legend>Teams</legend>
+            @foreach (var t in _active.Teams)
+            {
+                <label>@t.Name <button @onclick="() => RemoveTeam(t.Name)" aria-label="@($"Remove {t.Name}")">Remove</button></label>
+            }
+            <label><input @bind="_team" maxlength="30" placeholder="Team name" aria-label="New team name" /> <button @onclick="AddTeam">Add</button></label>
+            <p class="hint">A new team appears in the middle of the map. Drag it to its position.</p>
+        </fieldset>
+    </div>
+
+    <h2>New site</h2>
+    <fieldset disabled="@(_progress is not null)" class="new">
+        <label>Name <input @bind="_name" maxlength="60" /></label>
+        <label>Latitude <input type="number" step="any" @bind="_lat" placeholder="e.g. 45.2517" /></label>
+        <label>Longitude <input type="number" step="any" @bind="_lon" placeholder="e.g. 19.8369" /></label>
+        <label>Zone
+            <select @bind="_km">@foreach (var k in new[] { 1, 2, 3, 4, 5 }) { <option value="@k">@k×@k km</option> }</select></label>
+        <label>Surroundings
+            <select @bind="_around">@foreach (var v in Enum.GetValues<Surroundings>()) { <option value="@v">@v.Name()</option> }</select></label>
+        <label>Purpose
+            <select @bind="_purpose">@foreach (var v in Enum.GetValues<Purpose>()) { <option value="@v">@v.Name()</option> }</select></label>
+        <label class="tick wide"><input type="checkbox" @bind="_relief" /> Download the real relief (about 3 minutes; the coordinates are sent to opentopodata.org)</label>
+        <button class="main" @onclick="Create">Create site</button>
+    </fieldset>
+    @if (_progress is { } pr)
+    {
+        <p role="status"><progress value="@pr.ToString(System.Globalization.CultureInfo.InvariantCulture)" max="1"></progress> @(pr < 1 ? $"Downloading relief, {Words.Pct(pr)}" : "Placing sensors…")
+            <button @onclick="() => _cts?.Cancel()">Cancel</button></p>
+    }
+    @if (_error is not null) { <p class="error" role="alert">@_error</p> }
+</div>
+
+@code {
+    IReadOnlyList<Site> _sites = [];
+    Site _active = null!;
+    string? _delete, _error;
+    string _name = "", _team = "";
+    double? _lat, _lon, _progress;
+    int _km = 3;
+    bool _relief = true;
+    Surroundings _around;
+    Purpose _purpose;
+    CancellationTokenSource? _cts;
+
+    protected override void OnInitialized() { Load(); Station.Changed += OnChanged; }
+    void Load() { _sites = Station.Sites; _active = Station.Active.Site; }
+    void OnChanged() => _ = InvokeAsync(() => { Load(); StateHasChanged(); });
+
+    void Delete(string id)
+    {
+        if (_delete != id) { _delete = id; return; }
+        _delete = null;
+        Station.Remove(id);
+    }
+
+    void Rule(SoundClass c, Priority p) => Station.Update(_active.Id, s => s with { Rules = new(s.Rules) { [c] = p } });
+    void RemoveTeam(string name) => Station.Update(_active.Id, s => s with { Teams = [.. s.Teams.Where(t => t.Name != name)] });
+
+    void AddTeam()
+    {
+        var n = _team.Trim();
+        if (n == "" || _active.Teams.Any(t => t.Name == n)) return;
+        Station.Update(_active.Id, s => s with { Teams = [.. s.Teams, new(n, new(0, 0))] });
+        _team = "";
+    }
+
+    async Task Create()
+    {
+        _error = null;
+        if (string.IsNullOrWhiteSpace(_name)) { _error = "Enter a site name."; return; }
+        if (_lat is null || _lon is null) { _error = "Enter both coordinates of the zone centre."; return; }
+        // SRTM covers 56° south to 60° north
+        if (_lat is < -85 or > 85 || _lon is < -180 or > 180) { _error = "The coordinates are not valid."; return; }
+        if (_relief && (_lat < -55.9 || _lat > 59.9)) { _error = "There is no relief data for this site. Turn off the download to continue with flat terrain."; return; }
+
+        var origin = new GeoOrigin(_lat.Value, _lon.Value);
+        double half = _km * 500;
+        var (name, around, purpose) = (_name.Trim(), _around, _purpose);
+        _cts = new();
+        try
+        {
+            _progress = 0;
+            var h = _relief ? await Elevation.Fetch(origin, half, p => { _progress = p; StateHasChanged(); }, _cts.Token) : Terrain.Flat();
+            _progress = 1;
+            StateHasChanged();
+            var site = await Task.Run(() => Site.Create(name, origin, half, around, purpose, h), _cts.Token);
+            _cts.Token.ThrowIfCancellationRequested();
+            Station.Add(site);
+            Nav.NavigateTo("");
+        }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { }
+        catch (Exception e) when (e is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _error = $"The relief was not downloaded. {(e is HttpRequestException ? e.Message : "The service is not responding.")} Try again later or turn off the download.";
+        }
+        finally { _progress = null; }
+    }
+
+    public void Dispose() { Station.Changed -= OnChanged; _cts?.Cancel(); }
+}

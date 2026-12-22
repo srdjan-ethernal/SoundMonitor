@@ -1,0 +1,234 @@
+@page "/recordings"
+@using SoundMonitor.Core.Field
+@implements IAsyncDisposable
+@inject TrialStore Store
+@inject ElevationService Elevation
+@inject IJSRuntime Js
+
+<PageTitle>Recordings – Sound Monitor</PageTitle>
+
+<div class="plan">
+    <h1>Field recordings</h1>
+    <p>Processes real recordings and compares the computed locations with those in the log. Copy the recordings straight into the trial folder.</p>
+    <div class="tools">
+        @if (_names.Count > 0)
+        {
+            <label>Trial
+                <select value="@_name" @onchange="e => Pick((string)e.Value!)" disabled="@Busy">
+                    @foreach (var n in _names) { <option value="@n">@n</option> }
+                </select>
+            </label>
+            <button class="main" @onclick="Run" disabled="@Busy">Process recordings</button>
+            <button @onclick="Relief" disabled="@Busy">Download relief</button>
+        }
+        @if (!_names.Contains(TrialStore.ExampleName)) { <button @onclick="MakeExample" disabled="@Busy">Create example</button> }
+    </div>
+    @if (_name is not null)
+    {
+        <p class="hint">Folder: <code>@Store.Folder(_name)</code><br />Relief: the download takes about 3 minutes, and the coordinates are sent to opentopodata.org. Without it the terrain is treated as flat.</p>
+    }
+    @if (_work is not null)
+    {
+        <p role="status"><progress value="@_part.ToString(System.Globalization.CultureInfo.InvariantCulture)" max="1"></progress> @_work @Words.Pct(_part)
+            <button @onclick="() => _cts?.Cancel()">Cancel</button></p>
+    }
+    @if (_error is not null) { <p class="error" role="alert">@_error</p> }
+    @if (_info is not null) { <p role="status">@_info</p> }
+
+    @if (_report is { } r && _trial is { } t)
+    {
+        <section class="verdict @r.Overall">
+            <div>Grade by the trial plan</div>
+            <strong>@(r.Overall == Verdict.NotMeasured ? "Not enough data for a grade yet" : r.Overall.Name())</strong>
+            @if (_name == TrialStore.ExampleName) { <p>This is a made-up example from the simulation, not a field result.</p> }
+            @if (r.Graded is > 0 and < Analysis.NeededRuns) { <p>The grade uses @r.Graded chainsaw recordings, but the plan asks for @Analysis.NeededRuns. The limits were scaled in proportion, but the grade is less reliable.</p> }
+            <div class="scroll"><table>
+                <thead><tr><th>Criterion</th><th>Measured</th><th>Grade</th></tr></thead>
+                <tbody>@foreach (var c in r.Criteria) { <tr><td>@c.Name</td><td>@c.Value</td><td><b>@c.Verdict.Name()</b></td></tr> }</tbody>
+            </table></div>
+            <p class="hint">The weakest grade decides. Only chainsaws with "yes" in the "graded" column count.</p>
+        </section>
+        @foreach (var w in t.Warnings) { <p class="hint">Warning: @w</p> }
+        @if (!t.HasRelief) { <p class="hint">Warning: the relief for this trial has not been downloaded, so the terrain was treated as flat.</p> }
+
+        <h2>Sound sources</h2>
+        <div class="split">
+            <div class="scroll"><table>
+                <thead><tr><th>No.</th><th class="txt">Type</th><th class="txt">Recognised as</th><th>Error</th><th>90% circle</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var x in r.Runs)
+                    {
+                        <tr class="@(x == _sel ? "sel" : null)"><td><b>@x.Source.No</b></td><td class="txt">@x.Source.Kind.Name()</td><td class="txt">@(x.Heard?.Name() ?? "–")</td>
+                            <td>@(x.SpreadMs is { } ms ? ms.ToString("0.0", En) + " ms" : Words.M(x.ErrorM))</td><td>@Words.M(x.Fix?.RadiusM)</td>
+                            <td><button @onclick="() => Show(x)" aria-label="@($"Show source {x.Source.No}")">Show</button></td></tr>
+                    }
+                </tbody>
+            </table></div>
+            <div>
+                <canvas class="map" @ref="_canvas" role="img" aria-label="Map of recorders, true and computed location"></canvas>
+                <p class="legend"><i style="background:#1f5a40"></i> recorder <i style="background:#b3261e"></i> computed location &nbsp;✕ true location</p>
+                @if (_sel is { } s)
+                {
+                    <p><b>Source @s.Source.No</b>, @s.Source.StartUtc.ToLocalTime().ToString("d MMM yyyy HH:mm:ss", En). Recorders: @s.Recorders. @s.Note
+                        @if (s.Fix is { } f) { var (la, lo) = t.Origin.ToGeo(f.At); <span>Computed: @la.ToString("0.00000", Inv), @lo.ToString("0.00000", Inv).</span> }</p>
+                }
+            </div>
+        </div>
+
+        @if (r.Bins.Count > 0)
+        {
+            <h2>How quiet the chainsaw can be</h2>
+            <p>Each recorder is compared with the loudest one. A match means the delay was found where the true location predicts it.</p>
+            <div class="scroll"><table>
+                <thead><tr><th>Chainsaw relative to noise</th><th>Pairs</th><th>Matches</th><th>Share</th></tr></thead>
+                <tbody>@foreach (var b in r.Bins) { <tr><td>@b.FromDb to @(b.FromDb + 4) dB</td><td>@b.Pairs</td><td>@b.Matches</td><td>@Words.Pct((double)b.Matches / b.Pairs)</td></tr> }</tbody>
+            </table></div>
+            @if (r.Pairs.Any(p => !p.Measured)) { <p class="hint">When the chainsaw is quieter than the noise, its level cannot be measured, so it is estimated from the sound loss.</p> }
+        }
+        <h2>Sound loss and false alarms</h2>
+        <ul>
+            <li>@(r.LossDbPerKm is { } l ? $"Loss through the surroundings: {l.ToString("0", En)} dB per kilometre, on top of the loss from distance. The simulation assumes 20 for a forest." : "The loss was not measured: at least 10 recordings where the chainsaw stands out from the noise are needed.")</li>
+            <li>@(r.SilenceHours > 0 ? $"False alarms: {r.FalseAlarms.Count} in {(r.SilenceHours < 1 ? $"{r.SilenceHours * 60:0} min" : r.SilenceHours.ToString("0.0", En) + " h")} of silence." : "False alarms were not measured. Enter an overnight recording as the kind 'silence'.")
+                @if (r.FalseAlarms.Count > 0) { <span>First ten: @string.Join("; ", r.FalseAlarms.Take(10).Select(a => $"{a.AtUtc.ToLocalTime().ToString("d MMM HH:mm:ss", En)} {a.Class.Name()}"))</span> }</li>
+        </ul>
+        <p>The results are saved in <code>@TrialStore.ResultFile</code> in the trial folder. It can be opened in Excel.</p>
+    }
+
+    <h2>New trial</h2>
+    <div class="tools">
+        <label>Name <input @bind="_new" maxlength="60" placeholder="e.g. Forest 2027-02-10" /></label>
+        <button @onclick="Create" disabled="@Busy">Create folder</button>
+    </div>
+    <ol>
+        <li>First run the recordings from the cards through AudioMoth GPS Sync App. It makes files with <code>_SYNC</code> in the name.</li>
+        <li>Copy the files from each recorder into its own folder: <code>S1</code>, <code>S2</code> and so on.</li>
+        <li>In <code>recorders.csv</code> enter the measured position of each recorder. If it is left empty, the position stored in the recording is used. For the recorder next to the chainsaw, the "array" column says "no".</li>
+        <li>Copy the log into <code>sources.csv</code>. The kinds are: chainsaw, vehicle, gunshot, firecrackers, clap, clock check, silence. Times are local, e.g. <code>2027-02-10 10:30:00</code>.</li>
+        <li>There must be at least 16 seconds of quiet before every sound, and the chainsaw should run for at least 20 seconds.</li>
+        <li>When all recorders stand in one place, enter a clap as the kind "clock check". Then only the difference between the clocks is measured.</li>
+    </ol>
+</div>
+
+@code {
+    static readonly System.Globalization.CultureInfo En = System.Globalization.CultureInfo.GetCultureInfo("en-GB"), Inv = System.Globalization.CultureInfo.InvariantCulture;
+    List<string> _names = [];
+    string? _name, _error, _info, _work;
+    string _new = "";
+    double _part;
+    Trial? _trial;
+    Report? _report;
+    RunResult? _sel;
+    CancellationTokenSource? _cts;
+    ElementReference _canvas;
+    IJSObjectReference? _map;
+    bool _redraw;
+    bool Busy => _work is not null;
+
+    protected override void OnInitialized() { _names = Store.Names(); _name = _names.FirstOrDefault(); }
+
+    async Task Pick(string n) { await Clear(); _name = n; }
+
+    async Task Clear()
+    {
+        _error = _info = null; _report = null; _trial = null; _sel = null;
+        if (_map is { } m) { _map = null; await m.InvokeVoidAsync("dispose"); await m.DisposeAsync(); }
+    }
+
+    async Task Create()
+    {
+        await Clear();
+        var n = _new.Trim();
+        if ((_error = Store.Create(n)) is not null) return;
+        _names = Store.Names(); _name = n; _new = "";
+        _info = "The folder is ready. Fill in the tables, copy the recordings, then press Process recordings.";
+    }
+
+    Task MakeExample() => Work("Creating the example", async _ =>
+    {
+        await Clear();
+        await Task.Run(() => Example.Write(Store.Folder(TrialStore.ExampleName)));
+        _names = Store.Names(); _name = TrialStore.ExampleName;
+        _info = "The example is ready: 5 recorders, 20 chainsaw recordings and 2 minutes of silence.";
+    });
+
+    Task Run() => Work("Processing recordings", async ct =>
+    {
+        await Clear();
+        var last = 0.0;
+        var folder = Store.Folder(_name!);
+        var (t, r) = await Task.Run(() =>
+        {
+            var t = Trial.Load(folder);
+            var r = Analysis.Run(t, p => { if (p - last > 0.01) { last = p; Progress(p); } }, ct);
+            return (t, r);
+        });
+        (_trial, _report, _redraw) = (t, r, true);
+        _sel = r.Runs.FirstOrDefault(x => x.Fix is not null) ?? r.Runs[0];
+        try { Store.SaveResult(t, r); }
+        catch (IOException) { _error = $"{TrialStore.ResultFile} was not saved, probably because it is open in Excel. Close it and process again."; }
+    });
+
+    Task Relief() => Work("Downloading relief", async ct =>
+    {
+        await Clear();
+        var folder = Store.Folder(_name!);
+        var t = await Task.Run(() => Trial.Load(folder));
+        t.SaveRelief(await Elevation.Fetch(t.Origin, t.ZoneHalf, Progress, ct));
+        _info = "The relief is saved. Process the recordings again.";
+    });
+
+    void Progress(double p) => _ = InvokeAsync(() => { _part = p; StateHasChanged(); });
+
+    async Task Work(string what, Func<CancellationToken, Task> job)
+    {
+        if (Busy) return;
+        (_work, _part, _cts) = (what, 0, new());
+        StateHasChanged();
+        try { await job(_cts.Token); }
+        catch (OperationCanceledException) when (_cts.IsCancellationRequested) { _info = "Cancelled."; }
+        catch (AggregateException e) when (e.InnerException is not null) { _error = Explain(e.InnerException); }
+        catch (Exception e) when (e is FieldException or IOException or UnauthorizedAccessException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { _error = Explain(e); }
+        finally { _work = null; }
+    }
+
+    static string Explain(Exception e) => e switch
+    {
+        FieldException => e.Message,
+        HttpRequestException => $"The relief was not downloaded. {e.Message}",
+        TaskCanceledException or System.Text.Json.JsonException => "The relief was not downloaded because the service is not responding properly. Try again later.",
+        _ => $"The file cannot be read or written: {e.Message}"
+    };
+
+    async Task Show(RunResult x) { _sel = x; await Draw(); }
+
+    protected override async Task OnAfterRenderAsync(bool first)
+    {
+        if (!_redraw || _trial is null) return;
+        _redraw = false;
+        var mod = await Js.InvokeAsync<IJSObjectReference>("import", "./map.js");
+        _map = await mod.InvokeAsync<IJSObjectReference>("create", _canvas, null);
+        await mod.DisposeAsync();
+        var t = _trial.Terrain();
+        await _map.InvokeVoidAsync("terrain", t.Heights, t.Half, t.ZoneHalf, "Area " + Words.Km(t.ZoneHalf));
+        await Draw();
+    }
+
+    async Task Draw()
+    {
+        if (_map is null || _trial is null) return;
+        await _map.InvokeVoidAsync("draw", new
+        {
+            sensors = _trial.Recorders.Where(r => r.InNetwork).Select(r => new { id = r.Id, x = r.At.X, y = r.At.Y, heard = false }),
+            teams = Array.Empty<object>(),
+            fix = _sel?.Fix is { } f ? new { x = f.At.X, y = f.At.Y, r = f.RadiusM } : null,
+            truth = _sel?.Source.At is { } p ? new { x = p.X, y = p.Y } : null
+        });
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        _cts?.Cancel();
+        try { if (_map is not null) { await _map.InvokeVoidAsync("dispose"); await _map.DisposeAsync(); } }
+        catch (JSDisconnectedException) { }
+    }
+}
