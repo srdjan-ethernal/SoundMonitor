@@ -1,0 +1,71 @@
+WEBVTT
+
+00:00.350 --> 00:06.434
+Sound Monitor finds where a sound came from: a gunshot, a chainsaw, or a vehicle.
+
+00:06.434 --> 00:09.514
+Everything in this video is a simulation.
+
+00:09.514 --> 00:11.768
+There are no real sensors yet.
+
+00:12.671 --> 00:14.501
+This is the control room.
+
+00:14.501 --> 00:19.769
+Twenty sensors listen across a forest zone of three by three kilometres.
+
+00:20.681 --> 00:22.098
+We play a rifle shot.
+
+00:22.098 --> 00:28.979
+The sound reaches each sensor at a slightly different moment, and those differences give the location.
+
+00:29.907 --> 00:34.763
+The cross is the true place, and the red circle is the computed one.
+
+00:34.763 --> 00:39.905
+The alarm shows the coordinates, the nearest team, and the actual error.
+
+00:40.845 --> 00:42.912
+A chainsaw has no sharp start.
+
+00:42.912 --> 00:51.387
+So the server compares fourteen second clips from the sensors, and finds how much later the same sound arrives at each one.
+
+00:52.318 --> 00:54.490
+Teams see the alarm on a phone.
+
+00:54.490 --> 00:59.606
+They say they are on their way, and later confirm it or mark it as false.
+
+01:00.522 --> 01:02.608
+Each site has its own rules.
+
+01:02.608 --> 01:05.662
+For illegal logging a chainsaw is urgent.
+
+01:05.662 --> 01:08.940
+Elsewhere it may only be written to the log.
+
+01:09.841 --> 01:17.409
+Before anyone buys equipment, the system estimates how many sensors a site needs, and how large the error will be.
+
+01:25.227 --> 01:27.434
+The next step is a field trial.
+
+01:27.434 --> 01:35.334
+The same program reads files from real recorders, computes the locations, and compares them with the field log.
+
+01:35.334 --> 01:39.604
+This example is made up, to show what the result looks like.
+
+01:40.543 --> 01:41.901
+Sound Monitor.
+
+01:41.901 --> 01:44.907
+The method works in simulation.
+
+01:44.907 --> 01:47.041
+Next comes the forest.
+
