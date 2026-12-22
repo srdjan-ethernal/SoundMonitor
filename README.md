@@ -31,6 +31,6 @@ The `/recordings` page processes real recordings (`Core/Field`). Each trial is a
 - Relief: SRTM 30 m through the public service opentopodata.org (up to 1000 requests a day; one site uses 103). The service sees the site's coordinates.
 
 ## Public site
-`site/` is the landing page with the demo video, published at https://srdjan-ethernal.github.io/sound-monitor/ from the public repository `sound-monitor`. This repository, with the code, is private. After committing a change in `site/`:
+`site/` is the landing page with the demo video, published at https://srdjan-ethernal.github.io/sound-monitor/ from the repository `sound-monitor`. After committing a change in `site/`:
 
     git subtree push --prefix site site main
