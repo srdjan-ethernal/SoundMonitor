@@ -1,3 +1,4 @@
+using SoundMonitor.Core.Recognition;
 using SoundMonitor.Core;
 using SoundMonitor.Core.Field;
 using Xunit.Abstractions;
@@ -175,5 +176,45 @@ public sealed class FieldTests(ITestOutputHelper log) : IDisposable
             && f.FromUtc < s.StartUtc.AddSeconds(s.Seconds) && f.ToUtc > s.StartUtc && f.Fix?.At.To(s.At!.Value) < 30));
         // nothing is found in the two quiet minutes at the end
         Assert.DoesNotContain(v.Finds, f => f.FromUtc > sources.Single(s => s.Kind == SourceKind.Silence).StartUtc);
+    }
+
+    static readonly DateTime Night = new(2027, 1, 20, 20, 0, 0, DateTimeKind.Utc);
+    static Find Found(int fromS, int toS, SoundClass c, Trust t, string at = "S1") => new(Night.AddSeconds(fromS), Night.AddSeconds(toS), c, t, null, 1, at, Night.AddSeconds(fromS), null, null);
+
+    [Fact]
+    public void Answers_show_how_often_each_rating_was_right()
+    {
+        Find[] list = [Found(0, 30, SoundClass.Chainsaw, Trust.Confirmed), Found(60, 90, SoundClass.Gunshot, Trust.MaybeAnimal),
+            Found(120, 150, SoundClass.Gunshot, Trust.NotChecked), Found(180, 210, SoundClass.Gunshot, Trust.NotChecked), Found(240, 270, SoundClass.Gunshot, Trust.NotChecked)];
+        var said = new List<EarAnswer>();
+        Assert.Equal(list[0], Answers.Next(list, said));
+        foreach (var (f, t) in list.Zip([Truth.Chainsaw, Truth.Animal, Truth.Animal, Truth.CannotTell])) Answers.Set(said, f, t);
+        Assert.Equal(list[4], Answers.Next(list, said));
+        Answers.Set(said, list[4], Truth.Gunshot);
+        Assert.Null(Answers.Next(list, said));
+
+        var c = Answers.Check(list, said);
+        Assert.Equal((1, 1, 1), (c.Single(x => x.Trust == Trust.MaybeAnimal).Listed, c.Single(x => x.Trust == Trust.MaybeAnimal).Answered, c.Single(x => x.Trust == Trust.MaybeAnimal).Right));
+        var shots = c.Single(x => x.Class == SoundClass.Gunshot && x.Trust == Trust.NotChecked);
+        Assert.Equal((3, 2, 1), (shots.Listed, shots.Answered, shots.Right));
+        Assert.Equal([(Truth.Animal, 1)], shots.Mistakes);
+    }
+
+    [Fact]
+    public void Answers_survive_saving_and_a_new_pass_with_slightly_moved_times()
+    {
+        Directory.CreateDirectory(_dir);
+        var said = new List<EarAnswer>();
+        Answers.Set(said, Found(100, 160, SoundClass.Chainsaw, Trust.Unsure), Truth.Vehicle);
+        Answers.Set(said, Found(100, 160, SoundClass.Chainsaw, Trust.Unsure), Truth.Chainsaw); // changed their mind
+        Answers.Save(_dir, said);
+        var back = Answers.Load(_dir);
+        Assert.Equal(said, back);
+        Assert.Equal(Truth.Chainsaw, Answers.For(Found(110, 170, SoundClass.Chainsaw, Trust.Confirmed), back)?.Truth);
+        Assert.Null(Answers.For(Found(150, 210, SoundClass.Chainsaw, Trust.Unsure), back));
+        Assert.Null(Answers.For(Found(100, 160, SoundClass.Chainsaw, Trust.Unsure, "S2"), back));
+
+        File.AppendAllText(Path.Combine(_dir, Answers.FileName), "20.1.2027. 20:04;x;S1;Chainsaw;Unsure;Chainsaw\n");
+        Assert.Throws<FieldException>(() => Answers.Load(_dir));
     }
 }

@@ -238,6 +238,14 @@ public static class Words
     /// <summary>What the model hears, in a few lower-case words.</summary>
     public static string Hears(Core.Recognition.Scores s) => (s.OnlyAnimal ? "animal" : s.Class == SoundClass.Unknown ? s.Top + " (unsure)" : s.Class.Name()).ToLowerInvariant();
 
+    public static string Name(this Core.Field.Truth t) => t switch
+    {
+        Core.Field.Truth.Animal => "Animal",
+        Core.Field.Truth.Other => "Something else",
+        Core.Field.Truth.CannotTell => "Cannot tell",
+        _ => t.ToString()
+    };
+
     public static string Name(this Core.Recognition.Trust t) => t switch
     {
         Core.Recognition.Trust.Confirmed => "Confirmed",

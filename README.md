@@ -22,6 +22,7 @@ Google's ready-made [YAMNet](https://github.com/tensorflow/models/tree/master/re
 
 - **Second opinion:** the page joins what the model hears with what the rules recognised, for chainsaws. It also marks a gunshot or firecrackers as "maybe an animal" when it clearly hears an animal and no bang. It does not change the location or the grade, and it hides nothing. The live simulation does not use it, because the model does not recognise computer-made chainsaws.
 - **What was heard:** goes through everything that was recorded, without the log, and lists each sound with its time, kind, location and how sure it is. The same engine in the same place is one entry. The list is saved in `heard.csv`. If there is a log, it is used only to check how many logged sounds were found.
+- **Checking the list:** every sound can be played, and you can answer what it really was. The page counts how often each kind and rating was right, and offers next a sound from the group with the fewest answers. The answers are saved in `answers.csv` as examples. Nothing is trained on them, and they do not change the list.
 - **Speech:** **Find speech** lists the parts that sound like a voice. After you confirm, they are overwritten with silence in the files, for good. Processing then skips those times. Parts inside a logged sound are not selected, because a chainsaw is easily mistaken for speech.
 
 Measured on 100 real clips from the ESC-10 part of [ESC-50](https://github.com/karolpiczak/ESC-50) (CC BY), recorded close up:

@@ -49,3 +49,6 @@ table.sites th, table.sites td { text-align:left; } td.row { display:flex; gap:.
 .todohead { display:flex; flex-wrap:wrap; gap:.25rem 1rem; align-items:baseline; } .todohead b { font-size:1.15rem; } .todo .urgent b { color:var(--red); } .todo .check b { color:#7a5600; } .chance { margin-left:auto; font-weight:600; font-variant-numeric:tabular-nums; }
 .note { background:#fff3c4; border-radius:8px; padding:.6rem 1rem; } .facts { max-width:480px; background:var(--card); border:1px solid var(--line); border-radius:8px; font-variant-numeric:tabular-nums; }
 .try, .try label, .was { display:flex; flex-wrap:wrap; gap:.6rem 1rem; align-items:center; } .was { margin:.6rem 0 0; }
+.answers { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 10px 0; }
+.answers b { width: 100%; }
+audio { width: 100%; }

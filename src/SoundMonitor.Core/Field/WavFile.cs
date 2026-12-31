@@ -176,9 +176,11 @@ public sealed partial class WavFile
     }
 
     /// <summary>Writes a 16-bit mono WAV.</summary>
-    public static void Write(string path, float[] x, int rate)
+    public static void Write(string path, float[] x, int rate) { using var f = File.Create(path); Write(f, x, rate); }
+
+    public static void Write(Stream to, float[] x, int rate)
     {
-        using var w = new BinaryWriter(File.Create(path));
+        using var w = new BinaryWriter(to, Encoding.UTF8, leaveOpen: true);
         w.Write("RIFF"u8); w.Write(36 + x.Length * 2); w.Write("WAVE"u8);
         w.Write("fmt "u8); w.Write(16); w.Write((short)1); w.Write((short)1); w.Write(rate); w.Write(rate * 2); w.Write((short)2); w.Write((short)16);
         w.Write("data"u8); w.Write(x.Length * 2);

@@ -4,9 +4,10 @@ namespace SoundMonitor.Core.Field;
 
 /// <summary>One sound found in the recordings without the log.</summary>
 /// <param name="Recorders">The most recorders that heard it at once.</param>
+/// <param name="LoudestUtc">Start of the clip in which it was the loudest.</param>
 /// <param name="Model">What the model heard at the loudest moment, or null without the model.</param>
 /// <param name="Logged">The sound from the log at the same time, if any. Used only for checking.</param>
-public sealed record Find(DateTime FromUtc, DateTime ToUtc, SoundClass Class, Trust Trust, Fix? Fix, int Recorders, string Loudest, Scores? Model, Source? Logged);
+public sealed record Find(DateTime FromUtc, DateTime ToUtc, SoundClass Class, Trust Trust, Fix? Fix, int Recorders, string Loudest, DateTime LoudestUtc, Scores? Model, Source? Logged);
 
 /// <param name="Hours">Time in which at least three recorders were running.</param>
 /// <param name="LoggedAll">Sounds in the log within that time.</param>
@@ -19,7 +20,8 @@ public sealed record SurveyResult(IReadOnlyList<Find> Finds, double Hours, int L
 /// </summary>
 public static class Survey
 {
-    const double ClipS = 14, Hop = 10, QuietS = 4, QuietEvery = 30, QuietAround = 900;
+    public const double ClipS = 14;
+    const double Hop = 10, QuietS = 4, QuietEvery = 30, QuietAround = 900;
     /// <summary>Louder than ordinary noise by this much: worth asking the model even if the rules heard nothing.</summary>
     const double AskDb = 2;
     /// <summary>The model listens only to the loudest recorders: the others add time, not certainty.</summary>
@@ -70,7 +72,8 @@ public static class Survey
             DateTime a = start.AddSeconds(g[0].At), b = start.AddSeconds(g[^1].At + ClipS);
             var logged = trial.Sources.Where(s => s.Kind is not (SourceKind.Silence or SourceKind.ClockCheck) && s.StartUtc < b && s.StartUtc.AddSeconds(s.Seconds) > a)
                 .MaxBy(s => (Min(b, s.StartUtc.AddSeconds(s.Seconds)) - Max(a, s.StartUtc)).TotalSeconds);
-            return new Find(a, b, cls, trust, Best(g), g.Max(m => m.Reports.Count), g.MaxBy(m => m.Loud)!.Loudest, g.MaxBy(m => m.Loud)!.Model, logged);
+            var top = g.MaxBy(m => m.Loud)!;
+            return new Find(a, b, cls, trust, Best(g), g.Max(m => m.Reports.Count), top.Loudest, start.AddSeconds(top.At), top.Model, logged);
         }).ToList();
         progress?.Invoke(1);
         var log = trial.Sources.Where(s => s.Kind is not (SourceKind.Silence or SourceKind.ClockCheck)

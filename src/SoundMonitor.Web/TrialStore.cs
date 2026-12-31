@@ -23,13 +23,13 @@ public sealed class TrialStore(IWebHostEnvironment env)
         return null;
     }
 
-    public void SaveSurvey(Trial t, SurveyResult v)
+    public void SaveSurvey(Trial t, SurveyResult v, IReadOnlyList<EarAnswer> answers)
     {
-        var s = new StringBuilder("from_utc;to_utc;sound;with_the_model;model_hears;lat;lon;circle_90_m;recorders;loudest_at;log_no\n");
+        var s = new StringBuilder("from_utc;to_utc;sound;with_the_model;model_hears;lat;lon;circle_90_m;recorders;loudest_at;log_no;really_was\n");
         foreach (var x in v.Finds)
         {
             var g = x.Fix is { } f ? t.Origin.ToGeo(f.At) : ((double, double)?)null;
-            s.Append(string.Create(CultureInfo.InvariantCulture, $"{x.FromUtc:yyyy-MM-dd HH:mm:ss};{x.ToUtc:yyyy-MM-dd HH:mm:ss};{x.Class.Name()};{x.Trust.Name()};{(x.Model is { } m ? Words.Hears(m) : "")};{g?.Item1:0.000000};{g?.Item2:0.000000};{x.Fix?.RadiusM:0};{x.Recorders};{x.Loudest};{x.Logged?.No}\n"));
+            s.Append(string.Create(CultureInfo.InvariantCulture, $"{x.FromUtc:yyyy-MM-dd HH:mm:ss};{x.ToUtc:yyyy-MM-dd HH:mm:ss};{x.Class.Name()};{x.Trust.Name()};{(x.Model is { } m ? Words.Hears(m) : "")};{g?.Item1:0.000000};{g?.Item2:0.000000};{x.Fix?.RadiusM:0};{x.Recorders};{x.Loudest};{x.Logged?.No};{Answers.For(x, answers)?.Truth.Name()}\n"));
         }
         File.WriteAllText(Path.Combine(t.Folder, SurveyFile), s.ToString(), new UTF8Encoding(true));
     }

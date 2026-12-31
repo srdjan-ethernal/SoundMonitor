@@ -51,11 +51,11 @@
         {
             <div class="split">
                 <div class="scroll"><table>
-                    <thead><tr><th class="txt">Time</th><th>Lasted</th><th class="txt">Sound</th><th class="txt">With the model</th><th>90% circle</th><th></th></tr></thead>
+                    <thead><tr><th class="txt">Time</th><th>Lasted</th><th class="txt">Sound</th><th class="txt">With the model</th><th class="txt">Really was</th><th>90% circle</th><th></th></tr></thead>
                     <tbody>@foreach (var f in v.Finds.Take(Shown))
                     {
                         <tr class="@(f == _find ? "sel" : null)"><td class="txt">@f.FromUtc.ToLocalTime().ToString("d MMM HH:mm:ss", En)</td><td>@Lasted(f)</td>
-                            <td class="txt">@f.Class.Name()</td><td class="txt">@(f.Trust == Trust.NotChecked ? "–" : f.Trust.Name())</td><td>@Words.M(f.Fix?.RadiusM)</td>
+                            <td class="txt">@f.Class.Name()</td><td class="txt">@(f.Trust == Trust.NotChecked ? "–" : f.Trust.Name())</td><td class="txt">@(Answers.For(f, _answers)?.Truth.Name() ?? "–")</td><td>@Words.M(f.Fix?.RadiusM)</td>
                             <td><button @onclick="() => ShowFind(f)" aria-label="@($"Show the sound at {f.FromUtc.ToLocalTime():HH:mm:ss}")">Show</button></td></tr>
                     }</tbody>
                 </table></div>
@@ -65,11 +65,34 @@
                     @if (_find is { } hit)
                     {
                         <p><b>@hit.Class.Name()</b>, @Describe(hit, vt)</p>
+                        @if (_sound is not null) { <audio controls src="@_sound" @key="hit" aria-label="@($"Recording from {hit.Loudest}")"></audio> }
+                        else { <p class="hint">There is nothing to play, because speech was deleted from this part.</p> }
+                        <div class="answers" role="group" aria-label="What was it really?"><b>What was it really?</b>
+                            @foreach (var k in Enum.GetValues<Truth>())
+                            {
+                                <button class="@(Answers.For(hit, _answers)?.Truth == k ? "main" : null)" aria-pressed="@(Answers.For(hit, _answers)?.Truth == k ? "true" : "false")" @onclick="() => Say(hit, k)" disabled="@Busy">@k.Name()</button>
+                            }</div>
+                        @if (Answers.Next(v.Finds, _answers) is { } next) { <p><button @onclick="() => ShowFind(next)">Next unanswered</button></p> }
+                        else { <p>Every sound has an answer.</p> }
                     }
                 </div>
             </div>
             @if (v.Finds.Count > Shown) { <p class="hint">The first @Shown of @v.Finds.Count sounds are shown. All of them are in the file.</p> }
             <p class="hint">Times are accurate to about 10 seconds. A sound is listed even when it is doubtful. The rules often take barking for firecrackers or a gunshot. @(Model.Installed ? "The model marks such sounds as maybe an animal, but it was not tried on real gunshots, so listen to them before you dismiss them." : "The sound model can mark such sounds, but it is not downloaded.")</p>
+            @if (Answers.Check(v.Finds, _answers).Where(c => c.Answered > 0).ToList() is { Count: > 0 } checks)
+            {
+                <h3>How often the list was right</h3>
+                <div class="scroll"><table>
+                    <thead><tr><th class="txt">Listed as</th><th class="txt">With the model</th><th>On the list</th><th>Answered</th><th>Right</th><th class="txt">The others really were</th></tr></thead>
+                    <tbody>@foreach (var c in checks)
+                    {
+                        <tr><td class="txt">@c.Class.Name()</td><td class="txt">@(c.Trust == Trust.NotChecked ? "–" : c.Trust.Name())</td><td>@c.Listed</td><td>@c.Answered</td><td>@c.Right</td>
+                            <td class="txt">@(c.Mistakes.Count == 0 ? "–" : string.Join(", ", c.Mistakes.Select(m => $"{m.Truth.Name().ToLowerInvariant()} {m.Count}")))</td></tr>
+                    }</tbody>
+                </table></div>
+                <p class="hint">"Maybe an animal" is right when it really was an animal. Answers "cannot tell" are not counted. A few answers say little, and sounds that are missing from the list are not measured here.</p>
+            }
+            <p class="hint">You hear 14 seconds from the recorder where the sound was the loudest. Quiet sounds are made louder. The clip may contain speech. Answers are saved in <code>@Answers.FileName</code> as examples. No model is trained on them, and they do not change the list.</p>
             <p>The list is saved in <code>@TrialStore.SurveyFile</code> in the trial folder. It can be opened in Excel.</p>
         }
     }
@@ -193,6 +216,8 @@
     const int Shown = 200;
     SurveyResult? _survey;
     Find? _find;
+    List<EarAnswer> _answers = [];
+    string? _sound;
     List<SpeechPart>? _speech;
     readonly HashSet<SpeechPart> _keep = [];
     readonly Dictionary<SpeechPart, Source> _during = [];
@@ -210,7 +235,7 @@
 
     async Task Clear()
     {
-        _error = _info = null; _report = null; _trial = null; _sel = null; _ai = null; _survey = null; _find = null; _speech = null; _keep.Clear(); _during.Clear(); _sure = _noLog = false;
+        _error = _info = null; _report = null; _trial = null; _sel = null; _ai = null; _survey = null; _find = null; _sound = null; _answers = []; _speech = null; _keep.Clear(); _during.Clear(); _sure = _noLog = false;
         if (_map is { } m) { _map = null; await m.InvokeVoidAsync("dispose"); await m.DisposeAsync(); }
     }
 
@@ -265,19 +290,47 @@
         await Clear();
         var folder = Store.Folder(_name!);
         var last = 0.0;
-        var (t, v) = await Task.Run(() =>
+        var (t, v, said) = await Task.Run(() =>
         {
+            var said = Answers.Load(folder);
             var t = Trial.Load(folder, needLog: false);
             using var ears = Model.Installed ? Model.Open() : null;
             // the day's temperature is in the log; without it, 10 °C is assumed
             var temp = t.Sources.Count > 0 ? t.Sources.Average(s => s.TempC) : 10;
-            return (t, Survey.Run(t, ears, temp, p => { if (p - last > 0.01) { last = p; Progress(p); } }, ct));
+            return (t, Survey.Run(t, ears, temp, p => { if (p - last > 0.01) { last = p; Progress(p); } }, ct), said);
         });
-        (_trial, _survey, _redraw) = (t, v, v.Finds.Count > 0);
+        (_trial, _survey, _answers, _redraw) = (t, v, said, v.Finds.Count > 0);
         _find = v.Finds.FirstOrDefault(f => f.Trust == Trust.Confirmed) ?? v.Finds.FirstOrDefault(f => f.Fix is not null) ?? v.Finds.FirstOrDefault();
-        try { Store.SaveSurvey(t, v); }
-        catch (IOException) { _error = $"{TrialStore.SurveyFile} was not saved, probably because it is open in Excel. Close it and try again."; }
+        if (_find is { } f) _sound = await Task.Run(() => Sound(t, f));
+        SaveList();
     });
+
+    void SaveList()
+    {
+        try { Store.SaveSurvey(_trial!, _survey!, _answers); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _error = $"{TrialStore.SurveyFile} was not saved, probably because it is open in Excel. Close it and try again."; }
+    }
+
+    void Say(Find f, Truth what)
+    {
+        _error = null;
+        var all = _answers.ToList();
+        Answers.Set(all, f, what);
+        try { Answers.Save(_trial!.Folder, all); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _error = $"The answer was not saved, probably because {Answers.FileName} is open in Excel. Close it and try again."; return; }
+        _answers = all;
+        SaveList();
+    }
+
+    /// <summary>The clip as text for the player. It goes only to this page and is not written anywhere.</summary>
+    static string? Sound(Trial t, Find f)
+    {
+        if (t.Recorders.First(r => r.Id == f.Loudest).Read(f.LoudestUtc, Survey.ClipS, 16000) is not { } x) return null;
+        var gain = Math.Min(100, 0.5f / Math.Max(1e-5f, x.Max(Math.Abs)));
+        using var m = new MemoryStream();
+        WavFile.Write(m, gain <= 1 ? x : [.. x.Select(v => v * gain)], 16000);
+        return "data:audio/wav;base64," + Convert.ToBase64String(m.ToArray());
+    }
 
     static string Lasted(Find f)
     {
@@ -307,7 +360,17 @@
         return rest.Count == 0 ? s : s + $"Others: {string.Join(", ", rest)}.";
     }
 
-    async Task ShowFind(Find f) { _find = f; await Draw(); }
+    async Task ShowFind(Find f)
+    {
+        var t = _trial!;
+        string? s = null;
+        _error = null;
+        try { s = await Task.Run(() => Sound(t, f)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _error = Explain(e); }
+        if (_trial != t) return;
+        (_find, _sound) = (f, s);
+        await Draw();
+    }
 
     Task GetModel() => Work("Downloading the sound model", async ct =>
     {
