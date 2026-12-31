@@ -217,4 +217,35 @@ public sealed class FieldTests(ITestOutputHelper log) : IDisposable
         File.AppendAllText(Path.Combine(_dir, Answers.FileName), "20.1.2027. 20:04;x;S1;Chainsaw;Unsure;Chainsaw\n");
         Assert.Throws<FieldException>(() => Answers.Load(_dir));
     }
+
+    [Fact]
+    public void Report_puts_the_person_before_the_program_and_leaves_nothing_out()
+    {
+        static Fix At(double x) => new(new(x, 0), 10, 5);
+        Find[] list = [Found(0, 30, SoundClass.Chainsaw, Trust.Confirmed) with { Fix = At(0) }, Found(60, 90, SoundClass.Chainsaw, Trust.Confirmed),
+            Found(120, 150, SoundClass.Chainsaw, Trust.Unsure) with { Fix = At(60) }, Found(180, 210, SoundClass.Gunshot, Trust.NotChecked), Found(240, 270, SoundClass.Gunshot, Trust.MaybeAnimal),
+            Found(300, 330, SoundClass.Chainsaw, Trust.Doubtful), Found(360, 390, SoundClass.Vehicle, Trust.NotChecked), Found(420, 450, SoundClass.Gunshot, Trust.MaybeAnimal),
+            Found(480, 510, SoundClass.Chainsaw, Trust.Confirmed) with { Fix = At(500) },
+            Found(540, 570, SoundClass.Chainsaw, Trust.Confirmed) with { Fix = At(510) }, Found(900, 930, SoundClass.Chainsaw, Trust.Confirmed) with { Fix = At(50) }];
+        var said = new List<EarAnswer>();
+        Answers.Set(said, list[1], Truth.Animal);
+        Answers.Set(said, list[2], Truth.Chainsaw);
+        Answers.Set(said, list[7], Truth.Gunshot);
+        var r = NightReport.Make(list, said);
+        Assert.Equal([Standing.Reliable, Standing.Other, Standing.Reliable, Standing.ToCheck, Standing.ProbablyNot, Standing.ProbablyNot, Standing.Other, Standing.Reliable, Standing.Reliable, Standing.Reliable, Standing.Reliable],
+            r.Entries.Select(e => e.Standing));
+        // the two at 500 m are one job with a short break
+        Assert.Equal([list[0], list[2], list[10]], Assert.Single(r.Repeated).Times.Select(e => e.Find));
+    }
+
+    [Fact]
+    public void Word_file_is_valid_with_any_text()
+    {
+        var p = Path.Combine(_dir, "report.docx");
+        new WordFile().Title("A & B <1>\u0001").Table([1, 2], ["a", "b"], [["\"x\"", "°"]]).Save(p);
+        using var z = System.IO.Compression.ZipFile.OpenRead(p);
+        foreach (var e in z.Entries) { using var s = e.Open(); System.Xml.Linq.XDocument.Load(s); }
+        using var d = z.GetEntry("word/document.xml")!.Open();
+        Assert.Contains("A & B <1>", System.Xml.Linq.XDocument.Load(d).Root!.Value);
+    }
 }

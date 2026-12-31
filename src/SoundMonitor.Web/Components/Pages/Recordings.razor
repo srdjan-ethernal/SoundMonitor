@@ -95,6 +95,8 @@
             <p class="hint">You hear 14 seconds from the recorder where the sound was the loudest. Quiet sounds are made louder. The clip may contain speech. Answers are saved in <code>@Answers.FileName</code> as examples. No model is trained on them, and they do not change the list.</p>
             <p>The list is saved in <code>@TrialStore.SurveyFile</code> in the trial folder. It can be opened in Excel.</p>
         }
+        <p><button @onclick="Report" disabled="@Busy">Make a report for the owner</button> A Word document in plain words: what is reliable, what to check and what is not known. It uses the answers given so far.</p>
+        @if (_reported is not null) { <p role="status">@_reported</p> }
     }
 
     @if (_speech is { } sp)
@@ -217,7 +219,7 @@
     SurveyResult? _survey;
     Find? _find;
     List<EarAnswer> _answers = [];
-    string? _sound;
+    string? _sound, _reported;
     List<SpeechPart>? _speech;
     readonly HashSet<SpeechPart> _keep = [];
     readonly Dictionary<SpeechPart, Source> _during = [];
@@ -235,7 +237,7 @@
 
     async Task Clear()
     {
-        _error = _info = null; _report = null; _trial = null; _sel = null; _ai = null; _survey = null; _find = null; _sound = null; _answers = []; _speech = null; _keep.Clear(); _during.Clear(); _sure = _noLog = false;
+        _error = _info = null; _report = null; _trial = null; _sel = null; _ai = null; _survey = null; _find = null; _sound = _reported = null; _answers = []; _speech = null; _keep.Clear(); _during.Clear(); _sure = _noLog = false;
         if (_map is { } m) { _map = null; await m.InvokeVoidAsync("dispose"); await m.DisposeAsync(); }
     }
 
@@ -319,7 +321,19 @@
         try { Answers.Save(_trial!.Folder, all); }
         catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _error = $"The answer was not saved, probably because {Answers.FileName} is open in Excel. Close it and try again."; return; }
         _answers = all;
+        _reported = null; // the report no longer matches the answers
         SaveList();
+    }
+
+    void Report()
+    {
+        _error = _reported = null;
+        try
+        {
+            OwnerReport.Save(_name!, _name == TrialStore.ExampleName, _trial!, _survey!, _answers);
+            _reported = $"The report is saved as {OwnerReport.FileName} in the trial folder.";
+        }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException) { _error = $"The report was not saved, probably because {OwnerReport.FileName} is open in Word. Close it and try again."; }
     }
 
     /// <summary>The clip as text for the player. It goes only to this page and is not written anywhere.</summary>
