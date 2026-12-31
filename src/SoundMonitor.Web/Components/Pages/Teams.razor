@@ -20,10 +20,14 @@
                 @if (Station.Active.Site.MapLink(f.At) is { } link) { <a class="nav" href="@link" target="_blank" rel="noopener">Open in Google Maps</a> }
             }
             else { <p class="big">Near sensor @a.Outcome.NearestSensor</p><p>Too few sensors heard it for an exact location.@(a.Team is null ? "" : $" The nearest is {a.Team.Name}.")</p> }
+            <label class="was">What it was <select @bind="_was[a.Id]">
+                    <option value="@SoundClass.Unknown">As recognised</option>
+                    @foreach (var c in Enum.GetValues<SoundClass>().Where(c => c != SoundClass.Unknown && c != a.Outcome.Class)) { <option value="@c">@Really(c)</option> }
+                </select></label>
             <div class="acts">
                 @if (a.State == AlarmState.New) { <button class="main" @onclick="() => Station.Set(a.Id, AlarmState.Going)">On our way</button> }
-                <button @onclick="() => Station.Set(a.Id, AlarmState.Confirmed)">Confirmed</button>
-                <button @onclick="() => Station.Set(a.Id, AlarmState.False)">False alarm</button>
+                <button @onclick="() => Answer(a.Id, AlarmState.Confirmed)">Confirmed</button>
+                <button @onclick="() => Answer(a.Id, AlarmState.False)">False alarm</button>
             </div>
         </article>
     }
@@ -31,9 +35,17 @@
 
 @code {
     List<Alarm> _open = [];
+    readonly Dictionary<int, SoundClass> _was = [];
+
+    static string Really(SoundClass c) => c == SoundClass.Firecrackers ? "Firecrackers" : c.Name();
+    void Answer(int id, AlarmState s) => Station.Set(id, s, _was[id] == SoundClass.Unknown ? null : _was[id]);
     protected override void OnInitialized() { Load(); Station.Changed += OnChanged; }
     void OnChanged() => _ = InvokeAsync(() => { Load(); StateHasChanged(); });
-    void Load() => _open = [.. Station.Alarms.Where(a => a.State is AlarmState.New or AlarmState.Going)
+    void Load()
+    {
+        _open = [.. Station.Alarms.Where(a => a.State is AlarmState.New or AlarmState.Going)
         .Where(a => a.Priority != Priority.Info).OrderBy(a => a.Priority).ThenByDescending(a => a.At)];
+        foreach (var a in _open) _was.TryAdd(a.Id, SoundClass.Unknown);
+    }
     public void Dispose() => Station.Changed -= OnChanged;
 }

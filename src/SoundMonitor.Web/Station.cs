@@ -1,5 +1,6 @@
 using System.Globalization;
 using SoundMonitor.Core;
+using SoundMonitor.Core.Learning;
 
 namespace SoundMonitor.Web;
 
@@ -15,20 +16,27 @@ public sealed class Alarm
     public Team? Team { get; init; }
     public double? TeamM { get; init; }
     public AlarmState State { get; set; }
+    /// <summary>What it really was, if the team said that the recognised type was wrong.</summary>
+    public SoundClass? Was { get; set; }
+    /// <summary>Taken off the list by the control room. The advice still learns from it.</summary>
+    public bool Cleared { get; set; }
+    /// <summary>From the made-up history, not from sounds played by somebody.</summary>
+    public bool MadeUp { get; init; }
     public double? ErrorM => Outcome.Fix?.At.To(Truth.At);
 }
 
-/// <summary>One site in operation: relief, calculation and alarms. Alarms are kept in memory only.</summary>
+/// <summary>One site in operation: relief, calculation and alarms, the latest first.</summary>
 public sealed class Watch
 {
     public Site Site { get; internal set; }
     public Pipeline Pipeline { get; }
     public Planner Planner { get; }
-    internal List<Alarm> Alarms { get; } = [];
+    internal List<Alarm> Alarms { get; }
 
-    public Watch(Site s)
+    public Watch(Site s, List<Alarm> alarms)
     {
         Site = s;
+        Alarms = alarms;
         Pipeline = new(new Terrain(s.Heights, s.ZoneHalf, s.Around.LossDbPerKm()));
         Planner = new(Pipeline);
     }
@@ -38,35 +46,41 @@ public sealed class Watch
 public sealed class Station
 {
     readonly Lock _lock = new();
+    const int Keep = 2000;
     readonly SiteStore _store;
+    readonly HistoryStore _history;
     readonly List<Watch> _all;
     Watch _active;
     int _next;
 
     public event Action? Changed;
 
-    public Station(SiteStore store)
+    public Station(SiteStore store, HistoryStore history)
     {
-        _store = store;
-        _all = [.. store.Load().Select(s => new Watch(s))];
+        (_store, _history) = (store, history);
+        _all = [.. store.Load().Select(s => new Watch(s, history.Load(s.Id)))];
         if (_all.Count == 0)
         {
             var demo = Site.Create("Example: hilly forest", null, 1500, Surroundings.Forest, Purpose.Poaching, Terrain.Hills());
             store.Save(demo);
-            _all.Add(new(demo));
+            _all.Add(new(demo, []));
         }
         _active = _all[0];
+        _next = _all.SelectMany(w => w.Alarms).Select(a => a.Id).DefaultIfEmpty().Max();
     }
 
     public Watch Active { get { lock (_lock) return _active; } }
     public IReadOnlyList<Site> Sites { get { lock (_lock) return [.. _all.Select(w => w.Site)]; } }
-    public IReadOnlyList<Alarm> Alarms { get { lock (_lock) return [.. _active.Alarms]; } }
+    /// <summary>Alarms on the list of the open site.</summary>
+    public IReadOnlyList<Alarm> Alarms { get { lock (_lock) return [.. _active.Alarms.Where(a => !a.Cleared && !a.MadeUp).Take(200)]; } }
+    /// <summary>Everything the open site remembers, also what was cleared from the list.</summary>
+    public IReadOnlyList<Alarm> History { get { lock (_lock) return [.. _active.Alarms]; } }
 
     public void Open(string id) => Do(() => _active = _all.Find(w => w.Site.Id == id) ?? _active);
 
     public void Add(Site s)
     {
-        var w = new Watch(s);
+        var w = new Watch(s, []);
         Do(() => { _store.Save(s); _all.Add(w); _active = w; });
     }
 
@@ -74,6 +88,7 @@ public sealed class Station
     {
         if (_all.Count < 2) return;
         _store.Delete(id);
+        _history.Delete(id);
         _all.RemoveAll(w => w.Site.Id == id);
         if (_active.Site.Id == id) _active = _all[0];
     });
@@ -99,7 +114,7 @@ public sealed class Station
         var site = w.Site;
         var shot = new Synth.Shot(kind, w.Pipeline.Terrain.Clamp(at), site.Weather, Random.Shared.NextDouble() * 360, Random.Shared.Next());
         // real sound travels for a few seconds, so the alarm also arrives with a delay
-        var work = Task.Run(() => w.Pipeline.Run(shot, site.Sensors));
+        var work = Task.Run(() => w.Pipeline.Run(shot, site.Working));
         await Task.WhenAll(work, Task.Delay(2600));
         if (work.Result is not { } o) return null;
 
@@ -114,13 +129,53 @@ public sealed class Station
                 Team = team, TeamM = team?.At.To(place)
             };
             w.Alarms.Insert(0, alarm);
-            if (w.Alarms.Count > 200) w.Alarms.RemoveAt(200);
+            if (w.Alarms.Count > Keep) w.Alarms.RemoveAt(Keep);
+            _history.Save(site.Id, w.Alarms);
         });
         return alarm;
     }
 
-    public void Set(int id, AlarmState state) => Do(() => { if (_active.Alarms.Find(a => a.Id == id) is { } a) a.State = state; });
-    public void Clear() => Do(_active.Alarms.Clear);
+    /// <param name="was">What it really was, if the recognised type was wrong.</param>
+    public void Set(int id, AlarmState state, SoundClass? was = null) => Do(() =>
+    {
+        if (_all.Find(w => w.Alarms.Exists(a => a.Id == id)) is not { } w) return;
+        var a = w.Alarms.Find(a => a.Id == id)!;
+        (a.State, a.Was) = (state, was ?? a.Was);
+        _history.Save(w.Site.Id, w.Alarms);
+    });
+
+    public void Clear() => Do(() =>
+    {
+        _active.Alarms.ForEach(a => a.Cleared = true);
+        _history.Save(_active.Site.Id, _active.Alarms);
+    });
+
+    /// <summary>Simulation only: the sensor stops hearing, or hears again.</summary>
+    public void Break(string sensor) => Update(Active.Site.Id, s => s with { Broken = s.Broken?.Contains(sensor) == true ? [.. s.Broken.Where(b => b != sensor)] : [.. s.Broken ?? [], sensor] });
+
+    public async Task AddMadeUp()
+    {
+        var w = Active;
+        var site = w.Site;
+        var past = await Task.Run(() => MadeUpHistory.Make(w.Pipeline, site.Sensors, site.Weather, site.ZoneHalf, DateTime.Now));
+        Do(() =>
+        {
+            w.Alarms.RemoveAll(a => a.MadeUp);
+            w.Alarms.AddRange(past.Select(p => new Alarm
+            {
+                Id = ++_next, At = p.At, Outcome = p.Outcome, Truth = p.Shot, Priority = site.Rules.GetValueOrDefault(p.Outcome.Class, Priority.Check), MadeUp = true,
+                State = p.Answer switch { Answer.Real => AlarmState.Confirmed, Answer.False => AlarmState.False, _ => AlarmState.New }
+            }));
+            w.Alarms.Sort((a, b) => b.At.CompareTo(a.At));
+            _history.Save(site.Id, w.Alarms);
+        });
+    }
+
+    public void RemoveMadeUp() => Do(() =>
+    {
+        _active.Alarms.RemoveAll(a => a.MadeUp);
+        _history.Save(_active.Site.Id, _active.Alarms);
+    });
 
     void Do(Action a)
     {
@@ -185,6 +240,7 @@ public static class Words
     public static string Name(this AlarmState s) => s switch { AlarmState.New => "New", AlarmState.Going => "Team on the way", AlarmState.Confirmed => "Confirmed", _ => "False" };
 
     public static string M(double? m) => m is null ? "–" : m < 1000 ? $"{Math.Round(m.Value):0} m" : (m.Value / 1000).ToString("0.0", En) + " km";
+    public static string Span(double s) => s < 90 ? $"{s:0} seconds" : (s / 60).ToString("0", En) + " minutes";
     public static string Pct(double v) => $"{v * 100:0}%";
     public static string Km(double zoneHalf) { var k = (2 * zoneHalf / 1000).ToString("0.#", En); return $"{k}×{k} km"; }
 

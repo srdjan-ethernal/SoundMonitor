@@ -7,8 +7,8 @@ public enum SourceKind { Chainsaw, Vehicle, Gunshot, Firecrackers, Clap, ClockCh
 
 public sealed record Recorder(string Id, Pt At, bool InNetwork, IReadOnlyList<WavFile> Files)
 {
-    public float[]? Read(DateTime from, double seconds) =>
-        Files.Select(f => from >= f.StartUtc && from < f.EndUtc ? f.Read(from, seconds) : null).FirstOrDefault(x => x is not null);
+    public float[]? Read(DateTime from, double seconds, int rate = Synth.Rate) =>
+        Files.Select(f => from >= f.StartUtc && from < f.EndUtc ? f.Read(from, seconds, rate) : null).FirstOrDefault(x => x is not null);
 }
 
 public sealed record Source(string No, SourceKind Kind, DateTime StartUtc, double Seconds, Pt? At, double TempC, bool Graded);
@@ -55,6 +55,7 @@ public sealed class Trial
     public static Trial Load(string folder)
     {
         var warn = new List<string>();
+        var deleted = Recognition.Speech.Deleted(folder);
         var raw = new List<(string Id, double Lat, double Lon, bool Net, List<WavFile> Files)>();
         foreach (var r in Rows(Path.Combine(folder, RecordersFile), "recorder"))
         {
@@ -63,7 +64,7 @@ public sealed class Trial
             var net = !r.GetValueOrDefault("array", "yes").StartsWith("n", StringComparison.OrdinalIgnoreCase);
             var dir = Path.Combine(folder, id);
             var files = Directory.Exists(dir)
-                ? Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Where(f => f.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)).Select(WavFile.Open).OrderBy(f => f.StartUtc).ToList()
+                ? Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Where(f => f.EndsWith(".wav", StringComparison.OrdinalIgnoreCase)).Select(f => WavFile.Open(f, [.. deleted[Path.GetFullPath(f)]])).OrderBy(f => f.StartUtc).ToList()
                 : [];
             // use only aligned recordings from the folder, if there are any
             if (files.Any(f => f.Synced)) files = [.. files.Where(f => f.Synced)];
@@ -103,6 +104,7 @@ public sealed class Trial
                 r.GetValueOrDefault("graded", "").StartsWith("y", StringComparison.OrdinalIgnoreCase)));
         }
         if (src.Count == 0) throw new FieldException($"{SourcesFile} has no sources.");
+        if (deleted.Count > 0) warn.Add("Parts with speech were deleted. Processing skips a recorder at those times.");
         if (src.Any(s => s.Kind is SourceKind.Chainsaw && s.At is null)) warn.Add("Some chainsaws have no true location entered, so their error is not computed.");
         return new() { Folder = folder, Origin = origin, Recorders = rec, Sources = src, ZoneHalf = Math.Max(500, reach + 100), Warnings = warn };
     }

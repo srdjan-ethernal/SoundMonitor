@@ -58,6 +58,7 @@
                         @if (a.Outcome.Fix is { } g) { <dt>Coordinates</dt><dd>@_watch.Site.Where(g.At)</dd> }
                         @if (a.Priority != Priority.Info && a.Team is { } tm) { <dt>Nearest team</dt><dd>@tm.Name, @Words.M(a.TeamM) in a straight line</dd> }
                         <dt>Confidence in type</dt><dd>@Words.Pct(a.Outcome.Confidence)</dd>
+                        @if (a.Priority != Priority.Info && a.State is AlarmState.New or AlarmState.Going) { <dt>Chance that it is real</dt><dd>@Chance(a)</dd> }
                         <dt>Heard by</dt><dd>@string.Join(", ", a.Outcome.Reports.Select(r => r.SensorId))</dd>
                         <dt>Sound played</dt><dd>@a.Truth.Kind.Name()</dd>
                         @if (a.ErrorM is { } e) { <dt>Actual error</dt><dd><b>@Words.M(e)</b></dd> }
@@ -92,6 +93,13 @@
         await mod.DisposeAsync();
         Station.Changed += OnChanged;
         await Redraw();
+    }
+
+    string Chance(Alarm a)
+    {
+        var site = _watch.Site;
+        var c = Judge.Of(a.ToExperience(site), Station.History.Select(x => x.ToExperience(site)));
+        return c.Known ? $"{Words.Pct(c.P)}, {c.Real} of {c.Real + c.False} similar were real" : "Not known yet";
     }
 
     void OnChanged() => _ = InvokeAsync(async () => { _watch = Station.Active; _alarms = Station.Alarms; await Redraw(); StateHasChanged(); });

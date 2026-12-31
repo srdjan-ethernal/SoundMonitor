@@ -3,6 +3,7 @@
 @implements IAsyncDisposable
 @inject TrialStore Store
 @inject ElevationService Elevation
+@inject ModelStore Model
 @inject IJSRuntime Js
 
 <PageTitle>Recordings – Sound Monitor</PageTitle>
@@ -20,12 +21,16 @@
             </label>
             <button class="main" @onclick="Run" disabled="@Busy">Process recordings</button>
             <button @onclick="Relief" disabled="@Busy">Download relief</button>
+            @if (Model.Installed) { <button @onclick="FindSpeech" disabled="@Busy">Find speech</button> }
+            else { <button @onclick="GetModel" disabled="@Busy">Download sound model</button> }
         }
         @if (!_names.Contains(TrialStore.ExampleName)) { <button @onclick="MakeExample" disabled="@Busy">Create example</button> }
     </div>
     @if (_name is not null)
     {
-        <p class="hint">Folder: <code>@Store.Folder(_name)</code><br />Relief: the download takes about 3 minutes, and the coordinates are sent to opentopodata.org. Without it the terrain is treated as flat.</p>
+        <p class="hint">Folder: <code>@Store.Folder(_name)</code><br />Relief: the download takes about 3 minutes, and the coordinates are sent to opentopodata.org. Without it the terrain is treated as flat.
+            @if (!Model.Installed) { <br />@:Sound model: Google's YAMNet, 16 MB from huggingface.co. It gives a second opinion about each sound and finds speech. It runs on this computer.
+            }</p>
     }
     @if (_work is not null)
     {
@@ -34,6 +39,34 @@
     }
     @if (_error is not null) { <p class="error" role="alert">@_error</p> }
     @if (_info is not null) { <p role="status">@_info</p> }
+
+    @if (_speech is { } sp)
+    {
+        <h2>Speech in the recordings</h2>
+        @if (sp.Count == 0) { <p>No speech was found in @Speech.Files(Store.Folder(_name!)).Count files. Quiet or distant speech can be missed.</p> }
+        else
+        {
+            <p>@sp.Count parts sound like speech, @Words.Span(sp.Sum(p => p.ToS - p.FromS)) in all. Dogs and chainsaws are sometimes mistaken for speech. Clear the box to keep a part.</p>
+            @if (_during.Count > 0) { <p><b>@_during.Count of them fall inside a sound from the log.</b> They are not selected, because deleting them would remove the sound that the trial measures. Check them yourself before you give anybody the recordings.</p> }
+            @if (_noLog) { <p class="error">The log could not be read, so sounds from the log are not kept apart. Fill in the tables before you delete anything.</p> }
+            <div class="scroll"><table>
+                <thead><tr><th>Delete</th><th class="txt">File</th><th>From</th><th>Length</th><th>Score</th><th class="txt">Logged sound</th></tr></thead>
+                <tbody>@foreach (var p in sp.Take(Shown))
+                {
+                    <tr><td><input type="checkbox" checked="@(!_keep.Contains(p))" @onchange="e => { if ((bool)e.Value!) _keep.Remove(p); else _keep.Add(p); _sure = false; }" disabled="@Busy" aria-label="@($"Delete the part of {p.File} from {p.FromS:0} s")" /></td>
+                        <td class="txt">@p.File</td><td>@p.StartUtc.AddSeconds(p.FromS).ToLocalTime().ToString("d MMM HH:mm:ss", En)</td><td>@((p.ToS - p.FromS).ToString("0", En)) s</td><td>@p.Score.ToString("0.00", En)</td><td class="txt">@(_during.TryGetValue(p, out var d) ? $"{d.No}, {d.Kind.Name().ToLowerInvariant()}" : "")</td></tr>
+                }</tbody>
+            </table></div>
+            @if (sp.Count > Shown) { <p class="hint">The first @Shown parts are shown. Of the other @(sp.Count - Shown), @(sp.Skip(Shown).Count(p => !_keep.Contains(p))) are selected.</p> }
+            @if (!_sure) { <button @onclick="() => _sure = true" disabled="@(Busy || Chosen.Count == 0)">Delete speech from @Chosen.Count parts</button> }
+            else
+            {
+                <p role="alert"><b>This cannot be undone.</b> @Chosen.Count parts of the files are overwritten with silence, and processing will skip those times.</p>
+                <button class="main" @onclick="DeleteSpeech" disabled="@Busy">Delete for good</button> <button @onclick="() => _sure = false">Back</button>
+            }
+            <p class="hint">Only the files in this folder are changed. The memory cards and other copies still hold the speech. Process the recordings before you delete, so that the results are saved.</p>
+        }
+    }
 
     @if (_report is { } r && _trial is { } t)
     {
@@ -54,11 +87,12 @@
         <h2>Sound sources</h2>
         <div class="split">
             <div class="scroll"><table>
-                <thead><tr><th>No.</th><th class="txt">Type</th><th class="txt">Recognised as</th><th>Error</th><th>90% circle</th><th></th></tr></thead>
+                <thead><tr><th>No.</th><th class="txt">Type</th><th class="txt">Recognised as</th>@if (_ai is not null) { <th class="txt">Model hears</th> }<th>Error</th><th>90% circle</th><th></th></tr></thead>
                 <tbody>
                     @foreach (var x in r.Runs)
                     {
                         <tr class="@(x == _sel ? "sel" : null)"><td><b>@x.Source.No</b></td><td class="txt">@x.Source.Kind.Name()</td><td class="txt">@(x.Heard?.Name() ?? "–")</td>
+                            @if (_ai is not null) { <td class="txt">@Hears(_ai.Value.Sources.GetValueOrDefault(x.Source))</td> }
                             <td>@(x.SpreadMs is { } ms ? ms.ToString("0.0", En) + " ms" : Words.M(x.ErrorM))</td><td>@Words.M(x.Fix?.RadiusM)</td>
                             <td><button @onclick="() => Show(x)" aria-label="@($"Show source {x.Source.No}")">Show</button></td></tr>
                     }
@@ -90,7 +124,9 @@
             <li>@(r.LossDbPerKm is { } l ? $"Loss through the surroundings: {l.ToString("0", En)} dB per kilometre, on top of the loss from distance. The simulation assumes 20 for a forest." : "The loss was not measured: at least 10 recordings where the chainsaw stands out from the noise are needed.")</li>
             <li>@(r.SilenceHours > 0 ? $"False alarms: {r.FalseAlarms.Count} in {(r.SilenceHours < 1 ? $"{r.SilenceHours * 60:0} min" : r.SilenceHours.ToString("0.0", En) + " h")} of silence." : "False alarms were not measured. Enter an overnight recording as the kind 'silence'.")
                 @if (r.FalseAlarms.Count > 0) { <span>First ten: @string.Join("; ", r.FalseAlarms.Take(10).Select(a => $"{a.AtUtc.ToLocalTime().ToString("d MMM HH:mm:ss", En)} {a.Class.Name()}"))</span> }</li>
+            @if (_ai is { } o && r.FalseAlarms.Count > 0) { <li>The model hears the same kind in @r.FalseAlarms.Count(a => o.Alarms.GetValueOrDefault(a)?.Class == a.Class) of @(r.FalseAlarms.Count). Its opinion hides none of them.</li> }
         </ul>
+        @if (_ai is not null) { <p class="hint">"Model hears" is a second opinion from Google's YAMNet. It does not change the location or the grade.</p> }
         <p>The results are saved in <code>@TrialStore.ResultFile</code> in the trial folder. It can be opened in Excel.</p>
     }
 
@@ -118,6 +154,13 @@
     Trial? _trial;
     Report? _report;
     RunResult? _sel;
+    (Dictionary<Source, Scores> Sources, Dictionary<FalseAlarm, Scores> Alarms)? _ai;
+    const int Shown = 200;
+    List<SpeechPart>? _speech;
+    readonly HashSet<SpeechPart> _keep = [];
+    readonly Dictionary<SpeechPart, Source> _during = [];
+    bool _sure, _noLog;
+    List<SpeechPart> Chosen => [.. _speech!.Where(p => !_keep.Contains(p))];
     CancellationTokenSource? _cts;
     ElementReference _canvas;
     IJSObjectReference? _map;
@@ -130,7 +173,7 @@
 
     async Task Clear()
     {
-        _error = _info = null; _report = null; _trial = null; _sel = null;
+        _error = _info = null; _report = null; _trial = null; _sel = null; _ai = null; _speech = null; _keep.Clear(); _during.Clear(); _sure = _noLog = false;
         if (_map is { } m) { _map = null; await m.InvokeVoidAsync("dispose"); await m.DisposeAsync(); }
     }
 
@@ -156,13 +199,16 @@
         await Clear();
         var last = 0.0;
         var folder = Store.Folder(_name!);
-        var (t, r) = await Task.Run(() =>
+        var second = Model.Installed;
+        var (t, r, ai) = await Task.Run(() =>
         {
             var t = Trial.Load(folder);
-            var r = Analysis.Run(t, p => { if (p - last > 0.01) { last = p; Progress(p); } }, ct);
-            return (t, r);
+            var r = Analysis.Run(t, p => { if (p - last > 0.01) { last = p; Progress(second ? 0.8 * p : p); } }, ct);
+            if (!second) return (t, r, ((Dictionary<Source, Scores>, Dictionary<FalseAlarm, Scores>)?)null);
+            using var ears = Model.Open();
+            return (t, r, SecondOpinion.Of(t, r, ears, p => Progress(0.8 + 0.2 * p), ct));
         });
-        (_trial, _report, _redraw) = (t, r, true);
+        (_trial, _report, _ai, _redraw) = (t, r, ai, true);
         _sel = r.Runs.FirstOrDefault(x => x.Fix is not null) ?? r.Runs[0];
         try { Store.SaveResult(t, r); }
         catch (IOException) { _error = $"{TrialStore.ResultFile} was not saved, probably because it is open in Excel. Close it and process again."; }
@@ -177,6 +223,48 @@
         _info = "The relief is saved. Process the recordings again.";
     });
 
+    Task GetModel() => Work("Downloading the sound model", async ct =>
+    {
+        await Model.Download(ct);
+        _info = "The sound model is ready.";
+    });
+
+    Task FindSpeech() => Work("Looking for speech", async ct =>
+    {
+        await Clear();
+        var folder = Store.Folder(_name!);
+        var last = 0.0;
+        var parts = await Task.Run(() =>
+        {
+            using var ears = Model.Open();
+            return Speech.Find(folder, ears, p => { if (p - last > 0.01) { last = p; Progress(p); } }, ct);
+        });
+        try
+        {
+            var log = Trial.Load(folder).Sources;
+            foreach (var p in parts) if (Speech.During(p, log) is { } s) { _during[p] = s; _keep.Add(p); }
+        }
+        catch (FieldException) { _noLog = true; }
+        // speech outside the logged sounds first: that is what will be deleted
+        _speech = [.. parts.OrderBy(p => _during.ContainsKey(p))];
+    });
+
+    Task DeleteSpeech() => Work("Deleting speech", async _ =>
+    {
+        var folder = Store.Folder(_name!);
+        var parts = Chosen;
+        try { await Task.Run(() => Speech.Delete(folder, parts)); }
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException)
+        {
+            _error = $"Not all speech was deleted: {e.Message} Close other programs that use the recordings, then look for speech again.";
+            return;
+        }
+        await Clear();
+        _info = $"Speech was deleted from {parts.Count} parts. The times are in {Speech.ListFile}. Press Find speech to check again.";
+    });
+
+    static string Hears(Scores? s) => s is null ? "–" : s.Class == SoundClass.Unknown ? s.Top.ToLowerInvariant() + " (unsure)" : s.Class.Name();
+
     void Progress(double p) => _ = InvokeAsync(() => { _part = p; StateHasChanged(); });
 
     async Task Work(string what, Func<CancellationToken, Task> job)
@@ -187,15 +275,17 @@
         try { await job(_cts.Token); }
         catch (OperationCanceledException) when (_cts.IsCancellationRequested) { _info = "Cancelled."; }
         catch (AggregateException e) when (e.InnerException is not null) { _error = Explain(e.InnerException); }
-        catch (Exception e) when (e is FieldException or IOException or UnauthorizedAccessException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException) { _error = Explain(e); }
+        catch (Exception e) when (e is FieldException or IOException or UnauthorizedAccessException or HttpRequestException or TaskCanceledException or System.Text.Json.JsonException or InvalidDataException or Microsoft.ML.OnnxRuntime.OnnxRuntimeException) { _error = Explain(e); }
         finally { _work = null; }
     }
 
     static string Explain(Exception e) => e switch
     {
         FieldException => e.Message,
-        HttpRequestException => $"The relief was not downloaded. {e.Message}",
-        TaskCanceledException or System.Text.Json.JsonException => "The relief was not downloaded because the service is not responding properly. Try again later.",
+        HttpRequestException => $"The download failed. {e.Message}",
+        InvalidDataException => e.Message,
+        Microsoft.ML.OnnxRuntime.OnnxRuntimeException => $"The sound model could not be used: {e.Message}",
+        TaskCanceledException or System.Text.Json.JsonException => "The download failed because the service is not responding properly. Try again later.",
         _ => $"The file cannot be read or written: {e.Message}"
     };
 

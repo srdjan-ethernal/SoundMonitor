@@ -12,9 +12,11 @@ public sealed record Team(string Name, Pt At);
 
 /// <summary>One monitored site. Without coordinates it is an example on made-up terrain.</summary>
 public sealed record Site(string Id, string Name, GeoOrigin? Origin, double ZoneHalf, Surroundings Around, Purpose Purpose,
-    Dictionary<SoundClass, Priority> Rules, Sensor[] Sensors, Team[] Teams, double[] Heights)
+    Dictionary<SoundClass, Priority> Rules, Sensor[] Sensors, Team[] Teams, double[] Heights, string[]? Broken = null)
 {
     [JsonIgnore] public Weather Weather => new(NoiseDb: Around.NoiseDb());
+    /// <summary>Simulation only: sensors without those that were made deaf to try the advice.</summary>
+    [JsonIgnore] public Sensor[] Working => Broken is null ? Sensors : [.. Sensors.Where(s => !Broken.Contains(s.Id))];
 
     /// <summary>What is urgent depends on the purpose. Unknown sounds and firecrackers stay at least "check", because they may be gunshots.</summary>
     public static Dictionary<SoundClass, Priority> RulesFor(Purpose p) => new()

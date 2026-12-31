@@ -21,6 +21,8 @@ public sealed partial class WavFile
     public bool Synced { get; private init; }
     public DateTime EndUtc => StartUtc.AddSeconds((double)Samples / Rate);
 
+    /// <summary>Parts in seconds from which speech was deleted.</summary>
+    IReadOnlyList<(double From, double To)> _deleted = [];
     long _data;
     int _channels, _bytes;
     bool _float;
@@ -30,7 +32,9 @@ public sealed partial class WavFile
     [GeneratedRegex(@"Loc Position:\s*(-?\d+(?:\.\d+)?)\s+(-?\d+(?:\.\d+)?)")]
     private static partial Regex Place();
 
-    public static WavFile Open(string path)
+    public static WavFile Open(string path) => Open(path, []);
+
+    public static WavFile Open(string path, IReadOnlyList<(double From, double To)> deleted)
     {
         var file = System.IO.Path.GetFileName(path);
         var m = Name().Match(file);
@@ -74,14 +78,40 @@ public sealed partial class WavFile
         return new()
         {
             Path = path, StartUtc = start, Rate = rate, Samples = size / (channels * bits / 8), Position = pos,
-            Synced = m.Groups[3].Success, _data = data, _channels = channels, _bytes = bits / 8, _float = format == 3
+            Synced = m.Groups[3].Success, _deleted = deleted, _data = data, _channels = channels, _bytes = bits / 8, _float = format == 3
         };
     }
 
-    /// <summary>Part of the recording from the given moment, at the rate used for processing. Null if the recording does not cover all of it.</summary>
+    /// <summary>Part of the recording from the given moment, at the rate used for processing. Null if the recording does not cover all of it, or if speech was deleted from it.</summary>
     public float[]? Read(DateTime fromUtc, double seconds, int rate = Synth.Rate)
     {
         var first = (fromUtc - StartUtc).TotalSeconds * Rate;
+        var at0 = first / Rate;
+        if (_deleted.Any(d => d.From < at0 + seconds && d.To > at0)) return null;
+        return Take(first, seconds, rate);
+    }
+
+    /// <summary>The same by seconds from the start, whether or not something was deleted.</summary>
+    public float[] ReadAll(double fromS, double seconds, int rate) =>
+        Take(fromS * Rate, seconds, rate) ?? throw new ArgumentOutOfRangeException(nameof(seconds));
+
+    /// <summary>Overwrites parts of the file with silence, on all channels.</summary>
+    public void Silence(IReadOnlyList<(double FromS, double ToS)> parts)
+    {
+        var frame = _channels * _bytes;
+        using var f = new FileStream(Path, FileMode.Open, FileAccess.Write, FileShare.None);
+        var zero = new byte[frame * 4096];
+        foreach (var (a, b) in parts)
+        {
+            long i = Math.Clamp((long)Math.Floor(a * Rate), 0, Samples), end = Math.Clamp((long)Math.Ceiling(b * Rate), i, Samples);
+            f.Position = _data + i * frame;
+            for (; i < end; i += 4096) f.Write(zero, 0, (int)Math.Min(4096, end - i) * frame);
+        }
+        f.Flush(true);
+    }
+
+    float[]? Take(double first, double seconds, int rate)
+    {
         var n = (int)Math.Round(seconds * rate);
         if (first < -1e-6 || first + (double)n * Rate / rate > Samples + 1e-6) return null;
 

@@ -5,9 +5,9 @@ A system that uses sound to find where something is happening: a gunshot, a chai
     dotnet run -c Release --project src/SoundMonitor.Web --launch-profile http   # http://localhost:5400
     dotnet test tests/SoundMonitor.Tests -c Release
 
-- `/` control room: map, playing sounds, alarms · `/teams` alarms on a phone · `/plan` how many sensors for what accuracy · `/sites` new sites, urgency of sounds, teams · `/recordings` processing real recordings
+- `/` control room: map, playing sounds, alarms · `/teams` alarms on a phone · `/advice` what to do first, where to patrol, which sensor is deaf · `/plan` how many sensors for what accuracy · `/sites` new sites, urgency of sounds, teams · `/recordings` processing real recordings
 - `Synth` makes the audio for each sensor, `Detector` does what the sensor would do, `Locator` computes the location, `Planner` chooses the layout and measures the error.
-- Sites are stored in `src/SoundMonitor.Web/storage/sites`. Alarms are kept in memory only.
+- Sites are stored in `src/SoundMonitor.Web/storage/sites`. Alarms and the teams' answers are in `storage/history`, one file per site, the latest 2000.
 
 ## Field recordings
 The `/recordings` page processes real recordings (`Core/Field`). Each trial is a folder in `src/SoundMonitor.Web/storage/trials`:
@@ -16,6 +16,31 @@ The `/recordings` page processes real recordings (`Core/Field`). Each trial is a
 - The result goes to `result.csv`. The true location from the log is used only for grading, never to compute the location.
 - The grading limits come from the field trial plan (`docs/`) and do not change after the measurement.
 - The tool has not been tried on a real recording yet. The format follows the manufacturer's source code.
+
+### Second opinion and speech
+Google's ready-made [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) model (Apache 2.0) runs on your computer through ONNX Runtime. No audio leaves it, and nothing is trained. The model is not in the repository: press **Download sound model** on the `/recordings` page (16 MB, from [this ONNX copy](https://huggingface.co/audiomagic/yamnet-onnx); the checksum is verified).
+
+- **Second opinion:** the page shows what the model hears next to what the rules recognised. It does not change the location or the grade, and it hides nothing. The live simulation does not use it.
+- **Speech:** **Find speech** lists the parts that sound like a voice. After you confirm, they are overwritten with silence in the files, for good. Processing then skips those times. Parts inside a logged sound are not selected, because a chainsaw is easily mistaken for speech.
+
+Measured on 100 real clips from the ESC-10 part of [ESC-50](https://github.com/karolpiczak/ESC-50) (CC BY), recorded close up:
+
+| | Rules | YAMNet |
+|---|---|---|
+| Chainsaws recognised, of 40 | 34 | 31 |
+| Helicopters, rain and dogs taken for a chainsaw, of 60 | 23 | 0 |
+| Chainsaws in equally loud rain, of 40 | 9 | 15 |
+
+The model's limit for a chainsaw was chosen on these same clips, so expect less on new ones. Gunshots and distant chainsaws were not measured. Speech was tried with 16 computer-made sentences: 97% or more was covered when it was at least as loud as the noise, and 79 to 91% when it was 5 dB quieter. 7 of 20 dogs and 4 of 40 chainsaws were taken for speech. **Speech can be missed, so do not treat a cleaned recording as free of voices.**
+
+## Advice
+The `/advice` page learns from what teams answer (`Core/Learning`). It works on this computer and sends nothing out.
+- `Incidents` joins alarms that probably belong to the same people. `Judge` estimates the chance that an alarm is real from earlier answers to similar ones: same type, nearby, at a similar hour.
+- `Patrols` finds places and hours where something repeats on at least three days. `SensorHealth` finds sensors that don't hear what they should, from the loudness at the others.
+- Both `Judge` and `Patrols` are checked on the past, using only what was known before each alarm, and the page shows the result.
+- Advice orders and explains. It never hides an alarm or changes its urgency, and an urgent alarm always comes first.
+- These are statistics, not a trained model. Answers are kept as labelled examples, without audio, and nothing is trained on them yet.
+- It has been tried only on made-up history, where people come back to the same places on purpose, so real numbers will be lower. In six such histories it told real from false in 273 of 309 alarms (187 from the type of sound alone), patrols would have been near 114 of 178 alarms (2 to 3 by chance), and the deaf sensor was found in all six, 3 to 14 days after it went deaf. No good sensor was blamed on any day.
 
 ## Rules
 - For gunshots the audio stays on the sensor; only the time, type and level are sent. For chainsaws and vehicles the server requests a 14 s clip (about 110 kB) from every sensor and compares them (`Correlator`), so a mobile or Wi-Fi connection is needed. A clip may contain speech: keep it only until the location is computed.

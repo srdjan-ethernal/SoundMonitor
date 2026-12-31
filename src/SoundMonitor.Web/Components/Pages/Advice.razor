@@ -1,0 +1,133 @@
+@page "/advice"
+@implements IDisposable
+@inject Station Station
+
+<PageTitle>Advice – Sound Monitor</PageTitle>
+
+<div class="plan">
+    <h1>Advice</h1>
+    <p class="hint">@_site.Name. Sound Monitor learns from what teams find. It orders and explains, and people decide.</p>
+    @if (_advice is not { } d) { <p role="status">Going through past alarms…</p> }
+    else
+    {
+        @if (d.MadeUp)
+        {
+            <p class="note">Part of this history is made up, so that you can try the advice. <button @onclick="Station.RemoveMadeUp">Remove it</button></p>
+        }
+
+        <h2>What to do first</h2>
+        @if (d.First.Count == 0) { <p class="empty">There are no open alarms from the last 12 hours.</p> }
+        <ol class="todo">
+            @foreach (var t in d.First)
+            {
+                <li class="@t.Lead.Priority.ToString().ToLower()" @key="t.Lead.Id">
+                    <div class="todohead">
+                        <b>@t.Lead.Outcome.Class.Name()</b>
+                        <span>@t.Lead.At.ToString("HH:mm"), @t.Lead.State.Name().ToLower()</span>
+                        <span class="chance">@Words.Pct(t.Chance.P) real</span>
+                    </div>
+                    <p>@(t.Lead.Outcome.Fix is { } f ? _site.Where(f.At) : $"Near sensor {t.Lead.Outcome.NearestSensor}")@(t.Lead.Team is { } tm ? $". {tm.Name} is nearest, {Words.M(t.Lead.TeamM)} away." : "")</p>
+                    <ul>@foreach (var w in t.Why) { <li>@w</li> }</ul>
+                    @if (t.Lead.State == AlarmState.New) { <button class="main" @onclick="() => Station.Set(t.Lead.Id, AlarmState.Going)">Team is on the way</button> }
+                </li>
+            }
+        </ol>
+        <p class="hint">Urgent alarms always come first. A low chance never hides an alarm.</p>
+
+        <h2>Where and when to patrol</h2>
+        @if (d.Patrols.Count == 0) { <p class="empty">Nothing has repeated yet. A place appears here after three alarms on three different days, at a similar hour.</p> }
+        else
+        {
+            <div class="scroll"><table class="sites">
+                <thead><tr><th>Place, within @Words.M(Patrols.RadiusM)</th><th>Hours</th><th>Days</th><th>What was heard</th></tr></thead>
+                <tbody>
+                    @foreach (var p in d.Patrols)
+                    {
+                        <tr><td><b>@_site.Where(p.At)</b></td><td>@p.Hours()</td><td>@p.DayNames()</td><td>@p.Alarms alarms on @p.Days days, mostly @p.Mostly.Name().ToLower()</td></tr>
+                    }
+                </tbody>
+            </table></div>
+        }
+        @if (d.Rounds.Alarms > 0)
+        {
+            <p class="hint">Checked on the past, with advice made only from earlier weeks: a patrol would have been near @d.Rounds.Met of @d.Rounds.Alarms alarms.
+                Random places and hours would give @(d.Rounds.ByChance < 1 ? "fewer than 1" : $"about {d.Rounds.ByChance:0}").</p>
+        }
+
+        <h2>Sensors to check</h2>
+        @if (Bad(d).Count == 0) { <p class="empty">@(d.Sensors.All(s => s.State == SensorState.TooFewSounds) ? "There were too few loud sounds yet to check the sensors." : "No sensor stands out. " + Unknown(d))</p> }
+        else
+        {
+            <div class="scroll"><table class="sites">
+                <thead><tr><th>Sensor</th><th>Problem</th><th></th></tr></thead>
+                <tbody>
+                    @foreach (var s in Bad(d))
+                    {
+                        <tr><td><b>@s.Id</b></td>
+                            <td>@(s.State == SensorState.Silent ? s.Missed >= 3 ? $"Missed the last {s.Missed} sounds that it should have heard." : $"Heard {s.Heard} of the last {s.Expected} sounds that it should have heard." : $"Hears about {-s.OffDb:0} dB quieter than expected.")</td>
+                            <td>Check the battery, the connection and the microphone.</td></tr>
+                    }
+                </tbody>
+            </table></div>
+            <p class="hint">@Unknown(d)</p>
+        }
+
+        <h2>What it has learned</h2>
+        <dl class="facts">
+            <dt>Alarms remembered</dt><dd>@d.Alarms</dd>
+            <dt>Answered by teams</dt><dd>@d.Answered</dd>
+            <dt>Type corrected by teams</dt><dd>@d.Corrected</dd>
+            @if (d.Chances.Alarms > 0)
+            {
+                <dt>Real or false, guessed right</dt><dd>@d.Chances.Right of @d.Chances.Alarms</dd>
+                <dt>The same from the type of sound alone</dt><dd>@d.Chances.RightByType of @d.Chances.Alarms</dd>
+            }
+        </dl>
+        <p class="hint">Each guess uses only the answers that came before it. Answers are kept as examples for a later recognition model. No model is trained on them now, and the audio is not kept.</p>
+
+        <h2>Try it</h2>
+        <fieldset class="try">
+            <legend>Simulation only</legend>
+            <button @onclick="AddMadeUp" disabled="@_busy">@(_busy ? "Playing eight weeks of sounds…" : "Add eight weeks of made-up history")</button>
+            <label>Sensor <select @bind="_sensor">@foreach (var s in _site.Sensors) { <option value="@s.Id">@s.Id@(IsBroken(s.Id) ? " (deaf)" : "")</option> }</select></label>
+            <button @onclick="() => Station.Break(_sensor)">@(IsBroken(_sensor) ? "Repair it" : "Make it deaf")</button>
+        </fieldset>
+    }
+</div>
+
+@code {
+    Site _site = null!;
+    Web.Advice? _advice;
+    string _sensor = "";
+    bool _busy, _gone;
+    int _turn;
+
+    protected override void OnInitialized() { _site = Station.Active.Site; _sensor = _site.Sensors[0].Id; Station.Changed += OnChanged; }
+    protected override Task OnInitializedAsync() => Load();
+    void OnChanged() => _ = InvokeAsync(Load);
+
+    async Task Load()
+    {
+        var turn = ++_turn;
+        var (w, all) = (Station.Active, Station.History);
+        var a = await Task.Run(() => Advisor.For(w, all, DateTime.Now));
+        if (turn != _turn || _gone) return; // something newer is on its way
+        (_site, _advice) = (w.Site, a);
+        if (_site.Sensors.All(s => s.Id != _sensor)) _sensor = _site.Sensors[0].Id;
+        StateHasChanged();
+    }
+
+    static List<SensorCheck> Bad(Web.Advice d) => [.. d.Sensors.Where(s => s.State is SensorState.Silent or SensorState.Weak)];
+    static string Unknown(Web.Advice d) => d.Sensors.Count(s => s.State == SensorState.TooFewSounds) is > 0 and var n
+        ? $"For {n} of {d.Sensors.Count} sensors there were too few loud sounds in the last {SensorHealth.Days} days to tell." : "";
+    bool IsBroken(string id) => _site.Broken?.Contains(id) == true;
+
+    async Task AddMadeUp()
+    {
+        _busy = true;
+        try { await Station.AddMadeUp(); }
+        finally { _busy = false; }
+    }
+
+    public void Dispose() { _gone = true; Station.Changed -= OnChanged; }
+}
