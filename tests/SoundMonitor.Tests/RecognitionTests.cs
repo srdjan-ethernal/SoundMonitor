@@ -67,6 +67,20 @@ public sealed class RecognitionTests : IDisposable
     public void Rules_and_model_together(SoundClass? rules, float saw, float engine, Trust expected) =>
         Assert.Equal(expected, Together.Of(rules, Heard(saw, engine)));
 
+    [Theory]
+    [InlineData(SoundClass.Gunshot, .9, .01, Trust.MaybeAnimal)]
+    [InlineData(SoundClass.Firecrackers, .6, .02, Trust.MaybeAnimal)]
+    [InlineData(SoundClass.Gunshot, .95, .05, Trust.NotChecked)] // a dog barks after the shot
+    [InlineData(SoundClass.Gunshot, .5, .01, Trust.NotChecked)]
+    [InlineData(SoundClass.Chainsaw, .9, .01, Trust.Doubtful)]
+    [InlineData(null, .9, .01, Trust.NotChecked)]
+    public void A_bang_that_only_sounds_like_an_animal_is_marked(SoundClass? rules, float animal, float bang, Trust expected) =>
+        Assert.Equal(expected, Together.Of(rules, Heard(0, 0) with { Animal = animal, Bang = bang }));
+
+    [Fact]
+    public void A_shot_on_one_recorder_outweighs_a_dog_on_another() =>
+        Assert.Equal(Trust.NotChecked, Together.Of(SoundClass.Gunshot, Scores.Join([Heard(0, 0) with { Animal = .95f }, Heard(0, 0) with { Bang = .4f }])));
+
     [Fact]
     public void Without_the_model_nothing_is_doubtful() => Assert.Equal(Trust.NotChecked, Together.Of(SoundClass.Chainsaw, null));
 

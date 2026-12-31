@@ -3,7 +3,7 @@ namespace SoundMonitor.Core.Recognition;
 /// <summary>What the rules and the model say together. Every sound stays visible, whatever the level.</summary>
 public enum Trust
 {
-    /// <summary>The model was tried only on chainsaws, so it has no say about other kinds.</summary>
+    /// <summary>The model did not listen, or it has nothing to add. It never confirms a gunshot, because it was not tried on real ones.</summary>
     NotChecked,
     /// <summary>Both hear a chainsaw.</summary>
     Confirmed,
@@ -12,7 +12,9 @@ public enum Trust
     /// <summary>The rules say chainsaw, but the model hears neither a chainsaw nor an engine.</summary>
     Doubtful,
     /// <summary>The rules say something else, or nothing, but the model hears a chainsaw.</summary>
-    MaybeChainsaw
+    MaybeChainsaw,
+    /// <summary>The rules say gunshot or firecrackers, but the model clearly hears an animal and no bang at all.</summary>
+    MaybeAnimal
 }
 
 public static class Together
@@ -25,6 +27,7 @@ public static class Together
         (SoundClass.Chainsaw, SoundClass.Chainsaw) => Trust.Confirmed,
         (SoundClass.Chainsaw, _) => model!.ByClass[SoundClass.Vehicle] >= Scores.Enough ? Trust.Unsure : Trust.Doubtful,
         (_, SoundClass.Chainsaw) => Trust.MaybeChainsaw,
+        (SoundClass.Gunshot or SoundClass.Firecrackers, _) when model!.OnlyAnimal => Trust.MaybeAnimal,
         _ => Trust.NotChecked
     };
 }

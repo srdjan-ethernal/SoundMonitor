@@ -69,7 +69,7 @@
                 </div>
             </div>
             @if (v.Finds.Count > Shown) { <p class="hint">The first @Shown of @v.Finds.Count sounds are shown. All of them are in the file.</p> }
-            <p class="hint">Times are accurate to about 10 seconds. A sound is listed even when it is doubtful. The kinds other than chainsaw come from the rules alone, and barking is often taken for firecrackers or a gunshot.@(Model.Installed ? "" : " Without the sound model, chainsaws are not checked either.")</p>
+            <p class="hint">Times are accurate to about 10 seconds. A sound is listed even when it is doubtful. The rules often take barking for firecrackers or a gunshot. @(Model.Installed ? "The model marks such sounds as maybe an animal, but it was not tried on real gunshots, so listen to them before you dismiss them." : "The sound model can mark such sounds, but it is not downloaded.")</p>
             <p>The list is saved in <code>@TrialStore.SurveyFile</code> in the trial folder. It can be opened in Excel.</p>
         }
     }
@@ -161,7 +161,7 @@
                 @if (r.FalseAlarms.Count > 0) { <span> First ten: @string.Join("; ", r.FalseAlarms.Take(10).Select(a => $"{a.AtUtc.ToLocalTime().ToString("d MMM HH:mm:ss", En)} {a.Class.Name()}{Mark(a)}"))</span> }</li>
             @if (_ai is { } o && r.FalseAlarms.Count > 0) { <li>Together with the model: @string.Join(", ", r.FalseAlarms.GroupBy(a => Together.Of(a.Class, o.Alarms.GetValueOrDefault(a))).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key.Name().ToLowerInvariant()}")). All of them are still counted.</li> }
         </ul>
-        @if (_ai is not null) { <p class="hint">Google's YAMNet model gives a second opinion. "With the model" joins it with the rules, for chainsaws only: <b>confirmed</b> when both hear a chainsaw, <b>unsure</b> when the model hears only some engine, <b>doubtful</b> when it hears no engine at all, and <b>maybe a chainsaw</b> when only the model hears one. Nothing is hidden, and the location and the grade do not change.</p> }
+        @if (_ai is not null) { <p class="hint">Google's YAMNet model gives a second opinion. "With the model" joins it with the rules, for chainsaws: <b>confirmed</b> when both hear a chainsaw, <b>unsure</b> when the model hears only some engine, <b>doubtful</b> when it hears no engine at all, and <b>maybe a chainsaw</b> when only the model hears one. A gunshot or firecrackers are marked <b>maybe an animal</b> when the model clearly hears an animal, such as a barking dog, and no bang at all. Nothing is hidden, and the location and the grade do not change.</p> }
         <p>The results are saved in <code>@TrialStore.ResultFile</code> in the trial folder. It can be opened in Excel.</p>
     }
 
@@ -303,7 +303,7 @@
         var saws = v.Finds.Where(f => f.Class == SoundClass.Chainsaw).ToList();
         var s = $"{v.Finds.Count} sounds in {time}. ";
         s += saws.Count == 0 ? "None of them is a chainsaw. " : $"Chainsaw: {saws.Count} ({string.Join(", ", saws.GroupBy(f => f.Trust).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key.Name().ToLowerInvariant()}"))}). ";
-        var rest = v.Finds.Where(f => f.Class != SoundClass.Chainsaw).GroupBy(f => f.Class).OrderByDescending(g => g.Count()).Select(g => $"{g.Key.Name().ToLowerInvariant()} {g.Count()}").ToList();
+        var rest = v.Finds.Where(f => f.Class != SoundClass.Chainsaw).GroupBy(f => f.Class).OrderByDescending(g => g.Count()).Select(g => $"{g.Key.Name().ToLowerInvariant()} {g.Count()}{(g.Count(f => f.Trust == Trust.MaybeAnimal) is > 0 and var n ? $" ({n} maybe an animal)" : "")}").ToList();
         return rest.Count == 0 ? s : s + $"Others: {string.Join(", ", rest)}.";
     }
 

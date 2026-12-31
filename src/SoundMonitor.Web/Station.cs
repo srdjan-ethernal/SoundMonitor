@@ -236,7 +236,7 @@ public static class Words
     };
 
     /// <summary>What the model hears, in a few lower-case words.</summary>
-    public static string Hears(Core.Recognition.Scores s) => (s.Class == SoundClass.Unknown ? s.Top + " (unsure)" : s.Class.Name()).ToLowerInvariant();
+    public static string Hears(Core.Recognition.Scores s) => (s.OnlyAnimal ? "animal" : s.Class == SoundClass.Unknown ? s.Top + " (unsure)" : s.Class.Name()).ToLowerInvariant();
 
     public static string Name(this Core.Recognition.Trust t) => t switch
     {
@@ -244,7 +244,8 @@ public static class Words
         Core.Recognition.Trust.Unsure => "Unsure",
         Core.Recognition.Trust.Doubtful => "Doubtful",
         Core.Recognition.Trust.MaybeChainsaw => "Maybe a chainsaw",
-        _ => "Not checked"
+        Core.Recognition.Trust.MaybeAnimal => "Maybe an animal",
+        _ => "No opinion"
     };
 
     public static string Name(this Surroundings s) => s switch { Surroundings.Forest => "Forest", Surroundings.Open => "Open terrain", _ => "Urban area" };

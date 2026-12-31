@@ -6,11 +6,21 @@ namespace SoundMonitor.Core.Recognition;
 /// <summary>Scores of one clip, 0 to 1, by the kinds that matter here. They are not probabilities.</summary>
 public sealed record Scores(IReadOnlyDictionary<SoundClass, float> ByClass, float Speech, string Top, float TopScore)
 {
+    /// <summary>How much the clip sounds like an animal, and how much like any bang.</summary>
+    public float Animal { get; init; }
+    public float Bang { get; init; }
+
     /// <summary>
     /// A lower score is too common on other sounds to mean anything. For a chainsaw a lower one is enough: none of 60 real clips
     /// of helicopters, rain and dogs reached it. The model also calls most chainsaws a vehicle, so the chainsaw goes first.
     /// </summary>
     public const float Enough = 0.3f, EnoughForChainsaw = 0.1f;
+
+    /// <summary>
+    /// The limit for a bang is low on purpose: a dog often barks after a shot, and such a shot must not be taken for a dog.
+    /// </summary>
+    public const float EnoughForAnimal = 0.6f, NoBang = 0.03f;
+    public bool OnlyAnimal => Animal >= EnoughForAnimal && Bang < NoBang;
 
     /// <summary>The kind the model hears, or Unknown if none of them stands out.</summary>
     public SoundClass Class => ByClass[SoundClass.Chainsaw] >= EnoughForChainsaw ? SoundClass.Chainsaw
@@ -21,7 +31,9 @@ public sealed record Scores(IReadOnlyDictionary<SoundClass, float> ByClass, floa
         : all.MaxBy(s => s.ByClass.Values.Max())! with
         {
             ByClass = all[0].ByClass.Keys.ToDictionary(k => k, k => all.Max(s => s.ByClass[k])),
-            Speech = all.Max(s => s.Speech)
+            Speech = all.Max(s => s.Speech),
+            Animal = all.Max(s => s.Animal),
+            Bang = all.Max(s => s.Bang)
         };
 }
 
@@ -47,10 +59,15 @@ public sealed class Recognizer : IDisposable
     static readonly string[] Voices = ["Speech", "Child speech, kid speaking", "Conversation", "Narration, monologue", "Babbling",
         "Speech synthesizer", "Shout", "Yell", "Children shouting", "Whispering", "Chatter", "Hubbub, speech noise, speech babble"];
 
+    static readonly string[] Animals = ["Animal", "Domestic animals, pets", "Dog", "Bark", "Yip", "Howl", "Bow-wow", "Growling",
+        "Livestock, farm animals, working animals", "Wild animals", "Bird", "Canidae, dogs, wolves"];
+    static readonly string[] Bangs = ["Explosion", "Gunshot, gunfire", "Machine gun", "Fusillade", "Artillery fire", "Cap gun",
+        "Fireworks", "Firecracker", "Burst, pop", "Boom", "Bang"];
+
     readonly InferenceSession _net;
     readonly string[] _names;
     readonly (SoundClass Class, int[] At)[] _kinds;
-    readonly int[] _voices;
+    readonly int[] _voices, _animals, _bangs;
 
     public Recognizer(string folder)
     {
@@ -58,6 +75,8 @@ public sealed class Recognizer : IDisposable
         int At(string n) => Array.IndexOf(_names, n) is >= 0 and var i ? i : throw new InvalidDataException($"The model does not know \"{n}\".");
         _kinds = [.. Kinds.Select(k => (k.Class, k.Names.Select(At).ToArray()))];
         _voices = [.. Voices.Select(At)];
+        _animals = [.. Animals.Select(At)];
+        _bangs = [.. Bangs.Select(At)];
         using var o = new SessionOptions { IntraOpNumThreads = 2, EnableCpuMemArena = false };
         _net = new(Path.Combine(folder, ModelFile), o);
     }
@@ -73,7 +92,11 @@ public sealed class Recognizer : IDisposable
         for (var f = 0; f < n; f++)
             for (var c = 0; c < best.Length; c++) { var v = y[f * best.Length + c]; best[c] = Math.Max(best[c], v); sum[c] += v; }
         var top = Array.IndexOf(sum, sum.Max());
-        return new(_kinds.ToDictionary(k => k.Class, k => k.At.Max(i => best[i])), _voices.Max(i => best[i]), _names[top], sum[top] / n);
+        return new(_kinds.ToDictionary(k => k.Class, k => k.At.Max(i => best[i])), _voices.Max(i => best[i]), _names[top], sum[top] / n)
+        {
+            Animal = _animals.Max(i => best[i]),
+            Bang = _bangs.Max(i => best[i])
+        };
     }
 
     /// <summary>How much each window sounds like a human voice.</summary>
