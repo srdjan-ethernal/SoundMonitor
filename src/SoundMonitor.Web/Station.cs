@@ -235,6 +235,9 @@ public static class Words
         _ => "Not measured"
     };
 
+    /// <summary>What the model hears, in a few lower-case words.</summary>
+    public static string Hears(Core.Recognition.Scores s) => (s.Class == SoundClass.Unknown ? s.Top + " (unsure)" : s.Class.Name()).ToLowerInvariant();
+
     public static string Name(this Core.Recognition.Trust t) => t switch
     {
         Core.Recognition.Trust.Confirmed => "Confirmed",

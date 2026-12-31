@@ -21,6 +21,7 @@ The `/recordings` page processes real recordings (`Core/Field`). Each trial is a
 Google's ready-made [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) model (Apache 2.0) runs on your computer through ONNX Runtime. No audio leaves it, and nothing is trained. The model is not in the repository: press **Download sound model** on the `/recordings` page (16 MB, from [this ONNX copy](https://huggingface.co/audiomagic/yamnet-onnx); the checksum is verified).
 
 - **Second opinion:** the page joins what the model hears with what the rules recognised, for chainsaws. It does not change the location or the grade, and it hides nothing. The live simulation does not use it, because the model does not recognise computer-made chainsaws.
+- **What was heard:** goes through everything that was recorded, without the log, and lists each sound with its time, kind, location and how sure it is. The same engine in the same place is one entry. The list is saved in `heard.csv`. If there is a log, it is used only to check how many logged sounds were found.
 - **Speech:** **Find speech** lists the parts that sound like a voice. After you confirm, they are overwritten with silence in the files, for good. Processing then skips those times. Parts inside a logged sound are not selected, because a chainsaw is easily mistaken for speech.
 
 Measured on 100 real clips from the ESC-10 part of [ESC-50](https://github.com/karolpiczak/ESC-50) (CC BY), recorded close up:
@@ -40,6 +41,8 @@ Joined, on the clips that the rules called a chainsaw. Light noise was added aga
 | Doubtful | the model hears no engine | 0 | 8 |
 
 The rules missed 5 chainsaws, and the model heard all 5 ("maybe a chainsaw"). It heard one in none of the 60 other clips. In louder rain (down to 5 dB) no real chainsaw was marked doubtful either.
+
+**What was heard** was tried on three made-up nights of 47 minutes with five recorders. The chainsaws, helicopters, rain and dogs were real clips, placed in simulated noise without echoes. It found 35 of 36 chainsaws, each within 22 m, and confirmed 18 of them. Of the 54 other sounds, 18 entries said chainsaw: 13 unsure, 5 doubtful, none confirmed. Barking was mostly taken for firecrackers or gunshots. One night took about a minute to process. Expect less in a real forest.
 
 The model's limit for a chainsaw was chosen on these same clips, so expect less on new ones. Gunshots and distant chainsaws were not measured. Speech was tried with 16 computer-made sentences: 97% or more was covered when it was at least as loud as the noise, and 79 to 91% when it was 5 dB quieter. 7 of 20 dogs and 4 of 40 chainsaws were taken for speech. **Speech can be missed, so do not treat a cleaned recording as free of voices.**
 

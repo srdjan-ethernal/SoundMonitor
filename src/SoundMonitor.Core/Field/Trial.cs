@@ -52,7 +52,8 @@ public sealed class Trial
         for (var i = 1; i <= 6; i++) Directory.CreateDirectory(Path.Combine(folder, "S" + i));
     }
 
-    public static Trial Load(string folder)
+    /// <param name="needLog">False when only the recordings matter. The log is still used if it is filled in.</param>
+    public static Trial Load(string folder, bool needLog = true)
     {
         var warn = new List<string>();
         var deleted = Recognition.Speech.Deleted(folder);
@@ -91,7 +92,7 @@ public sealed class Trial
         if (reach > 6000) throw new FieldException("The recorders are more than 6 km apart. Check the coordinates.");
 
         var src = new List<Source>();
-        foreach (var r in Rows(Path.Combine(folder, SourcesFile), "no", "kind", "start"))
+        foreach (var r in !needLog && !File.Exists(Path.Combine(folder, SourcesFile)) ? [] : Rows(Path.Combine(folder, SourcesFile), "no", "kind", "start"))
         {
             var no = r["no"];
             var kind = Kind(r["kind"]) ?? throw new FieldException($"Source {no}: unknown kind \"{r["kind"]}\".");
@@ -103,7 +104,7 @@ public sealed class Trial
             src.Add(new(no, kind, Time(no, r["start"]), sec, at, Number(r, "temperature") ?? 10,
                 r.GetValueOrDefault("graded", "").StartsWith("y", StringComparison.OrdinalIgnoreCase)));
         }
-        if (src.Count == 0) throw new FieldException($"{SourcesFile} has no sources.");
+        if (needLog && src.Count == 0) throw new FieldException($"{SourcesFile} has no sources.");
         if (deleted.Count > 0) warn.Add("Parts with speech were deleted. Processing skips a recorder at those times.");
         if (src.Any(s => s.Kind is SourceKind.Chainsaw && s.At is null)) warn.Add("Some chainsaws have no true location entered, so their error is not computed.");
         return new() { Folder = folder, Origin = origin, Recorders = rec, Sources = src, ZoneHalf = Math.Max(500, reach + 100), Warnings = warn };

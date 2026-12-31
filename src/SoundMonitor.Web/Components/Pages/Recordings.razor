@@ -20,6 +20,7 @@
                 </select>
             </label>
             <button class="main" @onclick="Run" disabled="@Busy">Process recordings</button>
+            <button @onclick="Listen" disabled="@Busy">What was heard</button>
             <button @onclick="Relief" disabled="@Busy">Download relief</button>
             @if (Model.Installed) { <button @onclick="FindSpeech" disabled="@Busy">Find speech</button> }
             else { <button @onclick="GetModel" disabled="@Busy">Download sound model</button> }
@@ -39,6 +40,39 @@
     }
     @if (_error is not null) { <p class="error" role="alert">@_error</p> }
     @if (_info is not null) { <p role="status">@_info</p> }
+
+    @if (_survey is { } v && _trial is { } vt)
+    {
+        <h2>What was heard</h2>
+        <p>@Summary(v)</p>
+        @foreach (var w in vt.Warnings) { <p class="hint">Warning: @w</p> }
+        @if (v.LoggedAll > 0) { <p>Check against the log: @v.LoggedFound of @v.LoggedAll logged sounds are on this list. The log was not used to find them.</p> }
+        @if (v.Finds.Count > 0)
+        {
+            <div class="split">
+                <div class="scroll"><table>
+                    <thead><tr><th class="txt">Time</th><th>Lasted</th><th class="txt">Sound</th><th class="txt">With the model</th><th>90% circle</th><th></th></tr></thead>
+                    <tbody>@foreach (var f in v.Finds.Take(Shown))
+                    {
+                        <tr class="@(f == _find ? "sel" : null)"><td class="txt">@f.FromUtc.ToLocalTime().ToString("d MMM HH:mm:ss", En)</td><td>@Lasted(f)</td>
+                            <td class="txt">@f.Class.Name()</td><td class="txt">@(f.Trust == Trust.NotChecked ? "–" : f.Trust.Name())</td><td>@Words.M(f.Fix?.RadiusM)</td>
+                            <td><button @onclick="() => ShowFind(f)" aria-label="@($"Show the sound at {f.FromUtc.ToLocalTime():HH:mm:ss}")">Show</button></td></tr>
+                    }</tbody>
+                </table></div>
+                <div>
+                    <canvas class="map" @ref="_canvas" role="img" aria-label="Map of recorders and the computed location"></canvas>
+                    <p class="legend"><i style="background:#1f5a40"></i> recorder <i style="background:#b3261e"></i> computed location</p>
+                    @if (_find is { } hit)
+                    {
+                        <p><b>@hit.Class.Name()</b>, @Describe(hit, vt)</p>
+                    }
+                </div>
+            </div>
+            @if (v.Finds.Count > Shown) { <p class="hint">The first @Shown of @v.Finds.Count sounds are shown. All of them are in the file.</p> }
+            <p class="hint">Times are accurate to about 10 seconds. A sound is listed even when it is doubtful. The kinds other than chainsaw come from the rules alone, and barking is often taken for firecrackers or a gunshot.@(Model.Installed ? "" : " Without the sound model, chainsaws are not checked either.")</p>
+            <p>The list is saved in <code>@TrialStore.SurveyFile</code> in the trial folder. It can be opened in Excel.</p>
+        }
+    }
 
     @if (_speech is { } sp)
     {
@@ -104,7 +138,7 @@
                 @if (_sel is { } s)
                 {
                     <p><b>Source @s.Source.No</b>, @s.Source.StartUtc.ToLocalTime().ToString("d MMM yyyy HH:mm:ss", En). Recorders: @s.Recorders. @s.Note
-                        @if (_ai?.Sources.GetValueOrDefault(s.Source) is { } hears) { <span>The model hears: @Hears(hears).ToLowerInvariant().&nbsp;</span> }
+                        @if (_ai?.Sources.GetValueOrDefault(s.Source) is { } hears) { <span>The model hears: @Words.Hears(hears).&nbsp;</span> }
                         @if (s.Fix is { } f) { var (la, lo) = t.Origin.ToGeo(f.At); <span>Computed: @la.ToString("0.00000", Inv), @lo.ToString("0.00000", Inv).</span> }</p>
                 }
             </div>
@@ -157,6 +191,8 @@
     RunResult? _sel;
     (Dictionary<Source, Scores> Sources, Dictionary<FalseAlarm, Scores> Alarms)? _ai;
     const int Shown = 200;
+    SurveyResult? _survey;
+    Find? _find;
     List<SpeechPart>? _speech;
     readonly HashSet<SpeechPart> _keep = [];
     readonly Dictionary<SpeechPart, Source> _during = [];
@@ -174,7 +210,7 @@
 
     async Task Clear()
     {
-        _error = _info = null; _report = null; _trial = null; _sel = null; _ai = null; _speech = null; _keep.Clear(); _during.Clear(); _sure = _noLog = false;
+        _error = _info = null; _report = null; _trial = null; _sel = null; _ai = null; _survey = null; _find = null; _speech = null; _keep.Clear(); _during.Clear(); _sure = _noLog = false;
         if (_map is { } m) { _map = null; await m.InvokeVoidAsync("dispose"); await m.DisposeAsync(); }
     }
 
@@ -224,6 +260,55 @@
         _info = "The relief is saved. Process the recordings again.";
     });
 
+    Task Listen() => Work("Listening to the recordings", async ct =>
+    {
+        await Clear();
+        var folder = Store.Folder(_name!);
+        var last = 0.0;
+        var (t, v) = await Task.Run(() =>
+        {
+            var t = Trial.Load(folder, needLog: false);
+            using var ears = Model.Installed ? Model.Open() : null;
+            // the day's temperature is in the log; without it, 10 °C is assumed
+            var temp = t.Sources.Count > 0 ? t.Sources.Average(s => s.TempC) : 10;
+            return (t, Survey.Run(t, ears, temp, p => { if (p - last > 0.01) { last = p; Progress(p); } }, ct));
+        });
+        (_trial, _survey, _redraw) = (t, v, v.Finds.Count > 0);
+        _find = v.Finds.FirstOrDefault(f => f.Trust == Trust.Confirmed) ?? v.Finds.FirstOrDefault(f => f.Fix is not null) ?? v.Finds.FirstOrDefault();
+        try { Store.SaveSurvey(t, v); }
+        catch (IOException) { _error = $"{TrialStore.SurveyFile} was not saved, probably because it is open in Excel. Close it and try again."; }
+    });
+
+    static string Lasted(Find f)
+    {
+        var s = (f.ToUtc - f.FromUtc).TotalSeconds;
+        return s < 90 ? $"{s:0} s" : $"{s / 60:0} min";
+    }
+
+    static string Describe(Find f, Trial t)
+    {
+        List<string> s = [$"{f.FromUtc.ToLocalTime().ToString("d MMM yyyy HH:mm:ss", En)}.", $"Loudest at {f.Loudest}.",
+            f.Recorders == 0 ? "Only the model heard it." : $"The rules heard it on {f.Recorders} recorder{(f.Recorders == 1 ? "" : "s")} at once."];
+        if (f.Model is { } m) s.Add($"At the loudest moment the model hears: {Words.Hears(m)}.");
+        if (f.Fix is { } x) { var (la, lo) = t.Origin.ToGeo(x.At); s.Add(string.Create(Inv, $"Computed: {la:0.00000}, {lo:0.00000}.")); }
+        else s.Add("There is no exact location.");
+        if (f.Logged is { } l) s.Add($"In the log: {l.No}, {l.Kind.Name().ToLowerInvariant()}.");
+        return string.Join(" ", s);
+    }
+
+    static string Summary(SurveyResult v)
+    {
+        var time = v.Hours < 1 ? $"{v.Hours * 60:0} minutes" : $"{v.Hours.ToString("0.0", En)} hours";
+        if (v.Finds.Count == 0) return $"Nothing stood out from the noise in {time}.";
+        var saws = v.Finds.Where(f => f.Class == SoundClass.Chainsaw).ToList();
+        var s = $"{v.Finds.Count} sounds in {time}. ";
+        s += saws.Count == 0 ? "None of them is a chainsaw. " : $"Chainsaw: {saws.Count} ({string.Join(", ", saws.GroupBy(f => f.Trust).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key.Name().ToLowerInvariant()}"))}). ";
+        var rest = v.Finds.Where(f => f.Class != SoundClass.Chainsaw).GroupBy(f => f.Class).OrderByDescending(g => g.Count()).Select(g => $"{g.Key.Name().ToLowerInvariant()} {g.Count()}").ToList();
+        return rest.Count == 0 ? s : s + $"Others: {string.Join(", ", rest)}.";
+    }
+
+    async Task ShowFind(Find f) { _find = f; await Draw(); }
+
     Task GetModel() => Work("Downloading the sound model", async ct =>
     {
         await Model.Download(ct);
@@ -266,7 +351,6 @@
 
     string Mark(FalseAlarm a) => _ai is { } o && Together.Of(a.Class, o.Alarms.GetValueOrDefault(a)) is var k and not Trust.NotChecked ? $" ({k.Name().ToLowerInvariant()})" : "";
 
-    static string Hears(Scores? s) => s is null ? "–" : s.Class == SoundClass.Unknown ? s.Top.ToLowerInvariant() + " (unsure)" : s.Class.Name();
 
     void Progress(double p) => _ = InvokeAsync(() => { _part = p; StateHasChanged(); });
 
@@ -313,7 +397,7 @@
         {
             sensors = _trial.Recorders.Where(r => r.InNetwork).Select(r => new { id = r.Id, x = r.At.X, y = r.At.Y, heard = false }),
             teams = Array.Empty<object>(),
-            fix = _sel?.Fix is { } f ? new { x = f.At.X, y = f.At.Y, r = f.RadiusM } : null,
+            fix = (_find?.Fix ?? _sel?.Fix) is { } f ? new { x = f.At.X, y = f.At.Y, r = f.RadiusM } : null,
             truth = _sel?.Source.At is { } p ? new { x = p.X, y = p.Y } : null
         });
     }

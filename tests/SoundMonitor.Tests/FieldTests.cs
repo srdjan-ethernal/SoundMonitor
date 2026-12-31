@@ -158,4 +158,22 @@ public sealed class FieldTests(ITestOutputHelper log) : IDisposable
         Assert.All(r.Runs, x => Assert.True(x.ErrorM < 5, x.Source.No));
         Assert.Equal(Verdict.NotMeasured, r.Overall);
     }
+
+    [Fact]
+    public void Sounds_are_found_and_located_without_the_log()
+    {
+        Example.Write(_dir, repeats: 1);
+        var sources = Trial.Load(_dir).Sources;
+        File.Delete(Path.Combine(_dir, Trial.SourcesFile));
+        Assert.Throws<FieldException>(() => Trial.Load(_dir));
+
+        var v = Survey.Run(Trial.Load(_dir, needLog: false), null, 12);
+        foreach (var f in v.Finds) log.WriteLine($"{f.FromUtc:HH:mm:ss}-{f.ToUtc:HH:mm:ss} {f.Class} {f.Fix?.At} r={f.Fix?.RadiusM:0}");
+        Assert.Equal(0, v.LoggedAll);
+        // every chainsaw inside the square has its own entry, at the right time and place
+        Assert.All(sources.Where(s => s.Graded), s => Assert.Contains(v.Finds, f => f.Class == SoundClass.Chainsaw
+            && f.FromUtc < s.StartUtc.AddSeconds(s.Seconds) && f.ToUtc > s.StartUtc && f.Fix?.At.To(s.At!.Value) < 30));
+        // nothing is found in the two quiet minutes at the end
+        Assert.DoesNotContain(v.Finds, f => f.FromUtc > sources.Single(s => s.Kind == SourceKind.Silence).StartUtc);
+    }
 }
