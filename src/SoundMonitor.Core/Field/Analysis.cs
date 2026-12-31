@@ -52,7 +52,9 @@ public static class Analysis
         var bins = pairs.GroupBy(p => (int)Math.Floor(p.SnrDb / 4) * 4).OrderByDescending(g => g.Key)
             .Select(g => new MatchBin(g.Key, g.Count(), g.Count(p => p.Match))).ToList();
         var graded = runs.Where(r => r.Source is { Kind: SourceKind.Chainsaw, Graded: true, At: not null }).ToList();
-        var criteria = Judge(graded, bins);
+        // a location that is far off counts wherever the chainsaw was, also outside the square
+        var far = runs.Count(r => r.Source is { Kind: SourceKind.Chainsaw, At: not null } && r.ErrorM > 300);
+        var criteria = Judge(graded, bins, far);
         // the weakest grade decides; while something is not measured, there is no final grade
         var overall = criteria.Any(c => c.Verdict == Verdict.NotMeasured) ? Verdict.NotMeasured : criteria.Max(c => c.Verdict);
         return new(runs, pairs, bins, loss, hours, alarms, criteria, overall, graded.Count);
@@ -193,7 +195,7 @@ public static class Analysis
 
     // ---- grading by the trial plan ----
 
-    static List<Criterion> Judge(List<RunResult> graded, List<MatchBin> bins)
+    static List<Criterion> Judge(List<RunResult> graded, List<MatchBin> bins, int far)
     {
         var list = new List<Criterion>();
         // the quietest band where at least half match, along with every louder one
@@ -208,7 +210,7 @@ public static class Analysis
         var n = graded.Count;
         if (n == 0)
         {
-            foreach (var name in new[] { "Located, inside the square", "Median error", "Wrong by more than 300 m" })
+            foreach (var name in new[] { "Located, inside the square", "Median error", "Wrong by more than 300 m, anywhere" })
                 list.Add(new(name, "not measured", Verdict.NotMeasured));
             return list;
         }
@@ -222,8 +224,7 @@ public static class Analysis
             var med = (err[(err.Count - 1) / 2] + err[err.Count / 2]) / 2;
             list.Add(new("Median error", $"{med:0} m", med <= 30 ? Verdict.Go : med <= 75 ? Verdict.Denser : Verdict.Stop));
         }
-        var far = err.Count(e => e > 300);
-        list.Add(new("Wrong by more than 300 m", far == 0 ? "none" : far.ToString(), far == 0 ? Verdict.Go : far == 1 ? Verdict.Denser : Verdict.Stop));
+        list.Add(new("Wrong by more than 300 m, anywhere", far == 0 ? "none" : far.ToString(), far == 0 ? Verdict.Go : far == 1 ? Verdict.Denser : Verdict.Stop));
         return list;
     }
 

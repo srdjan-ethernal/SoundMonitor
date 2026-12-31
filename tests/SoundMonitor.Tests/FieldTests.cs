@@ -66,6 +66,26 @@ public sealed class FieldTests(ITestOutputHelper log) : IDisposable
     }
 
     [Fact]
+    public void A_location_far_off_outside_the_square_counts()
+    {
+        // the customer gets the money back for any location wrong by more than 300 m
+        Example.Write(_dir, silenceS: 0, repeats: 1);
+        var p = Path.Combine(_dir, Trial.SourcesFile);
+        var lines = File.ReadAllLines(p);
+        var c = lines[6].Split(';');
+        Assert.Equal("no", c[7]);
+        c[4] = "45.0200000";
+        lines[6] = string.Join(';', c);
+        File.WriteAllLines(p, lines);
+        var r = Analysis.Run(Trial.Load(_dir));
+        log.WriteLine(string.Join(" | ", r.Criteria));
+        Assert.Equal(5, r.Graded);
+        Assert.Equal("1", r.Criteria[^1].Value);
+        Assert.NotEqual(Verdict.Go, r.Criteria[^1].Verdict);
+        Assert.All(r.Criteria.Skip(1).SkipLast(1), x => Assert.Equal(Verdict.Go, x.Verdict));
+    }
+
+    [Fact]
     public void Clock_check_measures_the_offset()
     {
         foreach (var (id, ms) in new[] { ("S1", 0.0), ("S2", 0.5), ("S3", 4.0) })

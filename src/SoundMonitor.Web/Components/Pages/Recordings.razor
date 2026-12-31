@@ -46,7 +46,7 @@
                 <thead><tr><th>Criterion</th><th>Measured</th><th>Grade</th></tr></thead>
                 <tbody>@foreach (var c in r.Criteria) { <tr><td>@c.Name</td><td>@c.Value</td><td><b>@c.Verdict.Name()</b></td></tr> }</tbody>
             </table></div>
-            <p class="hint">The weakest grade decides. Only chainsaws with "yes" in the "graded" column count.</p>
+            <p class="hint">The weakest grade decides. Located and median error use only chainsaws with "yes" in the "graded" column. The 300 m limit uses all chainsaws.</p>
         </section>
         @foreach (var w in t.Warnings) { <p class="hint">Warning: @w</p> }
         @if (!t.HasRelief) { <p class="hint">Warning: the relief for this trial has not been downloaded, so the terrain was treated as flat.</p> }
