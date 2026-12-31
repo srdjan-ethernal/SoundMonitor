@@ -15,6 +15,14 @@ public sealed record Scores(IReadOnlyDictionary<SoundClass, float> ByClass, floa
     /// <summary>The kind the model hears, or Unknown if none of them stands out.</summary>
     public SoundClass Class => ByClass[SoundClass.Chainsaw] >= EnoughForChainsaw ? SoundClass.Chainsaw
         : ByClass.MaxBy(c => c.Value) is { Value: >= Enough } b ? b.Key : SoundClass.Unknown;
+
+    /// <summary>One sound heard by several recorders: the best score of each kind.</summary>
+    public static Scores? Join(IReadOnlyList<Scores> all) => all.Count == 0 ? null
+        : all.MaxBy(s => s.ByClass.Values.Max())! with
+        {
+            ByClass = all[0].ByClass.Keys.ToDictionary(k => k, k => all.Max(s => s.ByClass[k])),
+            Speech = all.Max(s => s.Speech)
+        };
 }
 
 /// <summary>

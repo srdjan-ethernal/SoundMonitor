@@ -1,3 +1,4 @@
+using SoundMonitor.Core;
 using SoundMonitor.Core.Field;
 using SoundMonitor.Core.Recognition;
 
@@ -55,6 +56,28 @@ public sealed class RecognitionTests : IDisposable
     [Fact]
     public void A_file_outside_the_folder_is_not_touched() =>
         Assert.Throws<FieldException>(() => Speech.Delete(_dir, [new("../other.wav", default, 0, 1, 1)]));
+
+    [Theory]
+    [InlineData(SoundClass.Chainsaw, .1, .9, Trust.Confirmed)]
+    [InlineData(SoundClass.Chainsaw, .09, .9, Trust.Unsure)]
+    [InlineData(SoundClass.Chainsaw, .09, .1, Trust.Doubtful)]
+    [InlineData(SoundClass.Firecrackers, .5, .9, Trust.MaybeChainsaw)]
+    [InlineData(null, .5, .1, Trust.MaybeChainsaw)]
+    [InlineData(SoundClass.Gunshot, 0, .9, Trust.NotChecked)]
+    public void Rules_and_model_together(SoundClass? rules, float saw, float engine, Trust expected) =>
+        Assert.Equal(expected, Together.Of(rules, Heard(saw, engine)));
+
+    [Fact]
+    public void Without_the_model_nothing_is_doubtful() => Assert.Equal(Trust.NotChecked, Together.Of(SoundClass.Chainsaw, null));
+
+    [Fact]
+    public void One_recorder_near_the_chainsaw_is_enough() =>
+        Assert.Equal(Trust.Confirmed, Together.Of(SoundClass.Chainsaw, Scores.Join([Heard(.01f, .95f), Heard(.4f, .5f), Heard(0, 0)])));
+
+    static Scores Heard(float saw, float engine) => new(new Dictionary<SoundClass, float>
+    {
+        [SoundClass.Chainsaw] = saw, [SoundClass.Vehicle] = engine, [SoundClass.Gunshot] = 0, [SoundClass.Firecrackers] = 0, [SoundClass.Thunder] = 0
+    }, 0, "", 0);
 
     [ModelFact]
     public void Model_knows_silence_from_a_beep()

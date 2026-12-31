@@ -20,7 +20,7 @@ The `/recordings` page processes real recordings (`Core/Field`). Each trial is a
 ### Second opinion and speech
 Google's ready-made [YAMNet](https://github.com/tensorflow/models/tree/master/research/audioset/yamnet) model (Apache 2.0) runs on your computer through ONNX Runtime. No audio leaves it, and nothing is trained. The model is not in the repository: press **Download sound model** on the `/recordings` page (16 MB, from [this ONNX copy](https://huggingface.co/audiomagic/yamnet-onnx); the checksum is verified).
 
-- **Second opinion:** the page shows what the model hears next to what the rules recognised. It does not change the location or the grade, and it hides nothing. The live simulation does not use it.
+- **Second opinion:** the page joins what the model hears with what the rules recognised, for chainsaws. It does not change the location or the grade, and it hides nothing. The live simulation does not use it, because the model does not recognise computer-made chainsaws.
 - **Speech:** **Find speech** lists the parts that sound like a voice. After you confirm, they are overwritten with silence in the files, for good. Processing then skips those times. Parts inside a logged sound are not selected, because a chainsaw is easily mistaken for speech.
 
 Measured on 100 real clips from the ESC-10 part of [ESC-50](https://github.com/karolpiczak/ESC-50) (CC BY), recorded close up:
@@ -30,6 +30,16 @@ Measured on 100 real clips from the ESC-10 part of [ESC-50](https://github.com/k
 | Chainsaws recognised, of 40 | 34 | 31 |
 | Helicopters, rain and dogs taken for a chainsaw, of 60 | 23 | 0 |
 | Chainsaws in equally loud rain, of 40 | 9 | 15 |
+
+Joined, on the clips that the rules called a chainsaw. Light noise was added again, so the rules took 22 other sounds for a chainsaw this time, not 23:
+
+| Together | Meaning | Real chainsaws | Other sounds |
+|---|---|---|---|
+| Confirmed | both hear a chainsaw | 26 | 0 |
+| Unsure | the model hears only some engine | 9 | 14 |
+| Doubtful | the model hears no engine | 0 | 8 |
+
+The rules missed 5 chainsaws, and the model heard all 5 ("maybe a chainsaw"). It heard one in none of the 60 other clips. In louder rain (down to 5 dB) no real chainsaw was marked doubtful either.
 
 The model's limit for a chainsaw was chosen on these same clips, so expect less on new ones. Gunshots and distant chainsaws were not measured. Speech was tried with 16 computer-made sentences: 97% or more was covered when it was at least as loud as the noise, and 79 to 91% when it was 5 dB quieter. 7 of 20 dogs and 4 of 40 chainsaws were taken for speech. **Speech can be missed, so do not treat a cleaned recording as free of voices.**
 

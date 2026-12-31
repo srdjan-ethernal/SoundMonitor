@@ -235,6 +235,15 @@ public static class Words
         _ => "Not measured"
     };
 
+    public static string Name(this Core.Recognition.Trust t) => t switch
+    {
+        Core.Recognition.Trust.Confirmed => "Confirmed",
+        Core.Recognition.Trust.Unsure => "Unsure",
+        Core.Recognition.Trust.Doubtful => "Doubtful",
+        Core.Recognition.Trust.MaybeChainsaw => "Maybe a chainsaw",
+        _ => "Not checked"
+    };
+
     public static string Name(this Surroundings s) => s switch { Surroundings.Forest => "Forest", Surroundings.Open => "Open terrain", _ => "Urban area" };
     public static string Name(this Priority p) => p switch { Priority.Urgent => "Urgent", Priority.Check => "Check", _ => "Log only" };
     public static string Name(this AlarmState s) => s switch { AlarmState.New => "New", AlarmState.Going => "Team on the way", AlarmState.Confirmed => "Confirmed", _ => "False" };

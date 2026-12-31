@@ -31,17 +31,15 @@ public static class SecondOpinion
         return (src, al);
     }
 
-    /// <summary>The recorder on which the model is most certain.</summary>
+    /// <summary>All recorders together: a chainsaw that only the nearest one hears clearly still counts.</summary>
     static Scores? Best(Trial t, DateTime from, double seconds, Recognizer ears, CancellationToken ct)
     {
-        Scores? best = null;
+        var all = new List<Scores>();
         foreach (var r in t.Recorders.Where(r => r.InNetwork))
         {
             ct.ThrowIfCancellationRequested();
-            if (r.Read(from, seconds, Recognizer.Rate) is not { } x) continue;
-            var s = ears.Listen(x);
-            if (best is null || s.ByClass.Values.Max() > best.ByClass.Values.Max()) best = s;
+            if (r.Read(from, seconds, Recognizer.Rate) is { } x) all.Add(ears.Listen(x));
         }
-        return best;
+        return Scores.Join(all);
     }
 }

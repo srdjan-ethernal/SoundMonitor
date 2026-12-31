@@ -87,12 +87,12 @@
         <h2>Sound sources</h2>
         <div class="split">
             <div class="scroll"><table>
-                <thead><tr><th>No.</th><th class="txt">Type</th><th class="txt">Recognised as</th>@if (_ai is not null) { <th class="txt">Model hears</th> }<th>Error</th><th>90% circle</th><th></th></tr></thead>
+                <thead><tr><th>No.</th><th class="txt">Type</th><th class="txt">Recognised as</th>@if (_ai is not null) { <th class="txt">With the model</th> }<th>Error</th><th>90% circle</th><th></th></tr></thead>
                 <tbody>
                     @foreach (var x in r.Runs)
                     {
                         <tr class="@(x == _sel ? "sel" : null)"><td><b>@x.Source.No</b></td><td class="txt">@x.Source.Kind.Name()</td><td class="txt">@(x.Heard?.Name() ?? "–")</td>
-                            @if (_ai is not null) { <td class="txt">@Hears(_ai.Value.Sources.GetValueOrDefault(x.Source))</td> }
+                            @if (_ai is not null) { <td class="txt">@(Together.Of(x.Heard, _ai.Value.Sources.GetValueOrDefault(x.Source)) is var k and not Trust.NotChecked ? k.Name() : "–")</td> }
                             <td>@(x.SpreadMs is { } ms ? ms.ToString("0.0", En) + " ms" : Words.M(x.ErrorM))</td><td>@Words.M(x.Fix?.RadiusM)</td>
                             <td><button @onclick="() => Show(x)" aria-label="@($"Show source {x.Source.No}")">Show</button></td></tr>
                     }
@@ -104,6 +104,7 @@
                 @if (_sel is { } s)
                 {
                     <p><b>Source @s.Source.No</b>, @s.Source.StartUtc.ToLocalTime().ToString("d MMM yyyy HH:mm:ss", En). Recorders: @s.Recorders. @s.Note
+                        @if (_ai?.Sources.GetValueOrDefault(s.Source) is { } hears) { <span>The model hears: @Hears(hears).ToLowerInvariant().&nbsp;</span> }
                         @if (s.Fix is { } f) { var (la, lo) = t.Origin.ToGeo(f.At); <span>Computed: @la.ToString("0.00000", Inv), @lo.ToString("0.00000", Inv).</span> }</p>
                 }
             </div>
@@ -123,10 +124,10 @@
         <ul>
             <li>@(r.LossDbPerKm is { } l ? $"Loss through the surroundings: {l.ToString("0", En)} dB per kilometre, on top of the loss from distance. The simulation assumes 20 for a forest." : "The loss was not measured: at least 10 recordings where the chainsaw stands out from the noise are needed.")</li>
             <li>@(r.SilenceHours > 0 ? $"False alarms: {r.FalseAlarms.Count} in {(r.SilenceHours < 1 ? $"{r.SilenceHours * 60:0} min" : r.SilenceHours.ToString("0.0", En) + " h")} of silence." : "False alarms were not measured. Enter an overnight recording as the kind 'silence'.")
-                @if (r.FalseAlarms.Count > 0) { <span>First ten: @string.Join("; ", r.FalseAlarms.Take(10).Select(a => $"{a.AtUtc.ToLocalTime().ToString("d MMM HH:mm:ss", En)} {a.Class.Name()}"))</span> }</li>
-            @if (_ai is { } o && r.FalseAlarms.Count > 0) { <li>The model hears the same kind in @r.FalseAlarms.Count(a => o.Alarms.GetValueOrDefault(a)?.Class == a.Class) of @(r.FalseAlarms.Count). Its opinion hides none of them.</li> }
+                @if (r.FalseAlarms.Count > 0) { <span> First ten: @string.Join("; ", r.FalseAlarms.Take(10).Select(a => $"{a.AtUtc.ToLocalTime().ToString("d MMM HH:mm:ss", En)} {a.Class.Name()}{Mark(a)}"))</span> }</li>
+            @if (_ai is { } o && r.FalseAlarms.Count > 0) { <li>Together with the model: @string.Join(", ", r.FalseAlarms.GroupBy(a => Together.Of(a.Class, o.Alarms.GetValueOrDefault(a))).OrderBy(g => g.Key).Select(g => $"{g.Count()} {g.Key.Name().ToLowerInvariant()}")). All of them are still counted.</li> }
         </ul>
-        @if (_ai is not null) { <p class="hint">"Model hears" is a second opinion from Google's YAMNet. It does not change the location or the grade.</p> }
+        @if (_ai is not null) { <p class="hint">Google's YAMNet model gives a second opinion. "With the model" joins it with the rules, for chainsaws only: <b>confirmed</b> when both hear a chainsaw, <b>unsure</b> when the model hears only some engine, <b>doubtful</b> when it hears no engine at all, and <b>maybe a chainsaw</b> when only the model hears one. Nothing is hidden, and the location and the grade do not change.</p> }
         <p>The results are saved in <code>@TrialStore.ResultFile</code> in the trial folder. It can be opened in Excel.</p>
     }
 
@@ -210,7 +211,7 @@
         });
         (_trial, _report, _ai, _redraw) = (t, r, ai, true);
         _sel = r.Runs.FirstOrDefault(x => x.Fix is not null) ?? r.Runs[0];
-        try { Store.SaveResult(t, r); }
+        try { Store.SaveResult(t, r, ai?.Item1); }
         catch (IOException) { _error = $"{TrialStore.ResultFile} was not saved, probably because it is open in Excel. Close it and process again."; }
     });
 
@@ -262,6 +263,8 @@
         await Clear();
         _info = $"Speech was deleted from {parts.Count} parts. The times are in {Speech.ListFile}. Press Find speech to check again.";
     });
+
+    string Mark(FalseAlarm a) => _ai is { } o && Together.Of(a.Class, o.Alarms.GetValueOrDefault(a)) is var k and not Trust.NotChecked ? $" ({k.Name().ToLowerInvariant()})" : "";
 
     static string Hears(Scores? s) => s is null ? "–" : s.Class == SoundClass.Unknown ? s.Top.ToLowerInvariant() + " (unsure)" : s.Class.Name();
 
