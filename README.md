@@ -26,7 +26,7 @@ The `/recordings` page processes real recordings (`Core/Field`). Each trial is a
 - Sound levels, losses and noise for each type of surroundings are assumptions that must be measured in the field.
 - Buildings and the echo between them are not included, so the numbers for urban areas are too good.
 - Type recognition uses rules checked on artificial sound, not a model trained on recordings.
-- How similar a chainsaw sounds at distant sensors is an assumption, and it affects the result the most. The vehicle does not move in the simulation.
+- How similar a chainsaw sounds at distant sensors is an assumption, and it affects the result the most. The vehicle does not move in the simulation, and even so its place is rarely found: 7 of 440 with the 20 sensors of the example site.
 - There is no user login. Do not expose the app to the internet.
 - Relief: SRTM 30 m through the public service opentopodata.org (up to 1000 requests a day; one site uses 103). The service sees the site's coordinates.
 

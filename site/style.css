@@ -17,7 +17,7 @@ p{margin:.8em 0;max-width:66ch}a{color:var(--hot);text-underline-offset:3px}img,
 .row{display:flex;flex-wrap:wrap;gap:8px 18px;align-items:center;margin:0}
 button,.button{font:600 16px/1.2 Overpass,"Segoe UI",sans-serif;background:var(--ink);color:var(--land);border:0;padding:13px 18px;min-height:44px;cursor:pointer;text-decoration:none;display:inline-block}
 button:hover,.button:hover{background:var(--hot)}:focus-visible{outline:3px solid var(--hot);outline-offset:3px}
-.row a{padding:10px 0}
+.row a:not(.button){padding:10px 0}
 .band{padding:clamp(48px,7vw,96px) max(5vw,16px)}.wrap{max-width:1180px;margin:auto}
 .night{background:var(--deep);color:#eef3ee;--soft:#a9bbc0;--hot:#ff5fb5;--line:#39515c}
 .land{background:var(--wood)}
@@ -32,3 +32,17 @@ dl{display:grid;grid-template-columns:auto 1fr;gap:8px 20px;align-items:baseline
 footer .src{margin:0}footer.band{padding-block:28px}footer .wrap{display:flex;flex-wrap:wrap;gap:8px 28px}footer a:not(.src){margin-left:auto}
 @media(max-width:860px){.hero{height:auto}#map{position:static;height:auto;aspect-ratio:1;touch-action:manipulation}.panel{position:static;transform:none;width:auto;border:0;outline:0;border-top:2px solid var(--ink);padding:24px 16px}.hero{display:flex;flex-direction:column}.three,.pair,.two{grid-template-columns:minmax(0,1fr)}table{font-size:14px}th{font-size:12.5px}th,td{padding-inline:6px}}
 @media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
+/* offer pages */
+.night .button{background:#eef3ee;color:var(--deep)}.night .button:hover{background:var(--hot)}
+.top{display:flex;flex-wrap:wrap;gap:0 24px;padding:6px max(4vw,16px);border-bottom:2px solid var(--ink);background:var(--land)}.top a{color:var(--ink);text-decoration:none;padding:10px 0;font-weight:600}.top a:hover,.top a[aria-current]{color:var(--hot)}.top .brand{font-weight:800;margin-right:auto}
+.open{padding-block:clamp(40px,6vw,80px)}.open h1{font-size:clamp(36px,4.6vw,60px);max-width:17em}.open h1+p{font-size:19px}
+.offer{display:grid;grid-template-columns:minmax(0,8fr) minmax(0,4fr);gap:clamp(28px,5vw,72px);align-items:center}.offer .row{margin-top:24px}
+.price{border:2px solid var(--ink);outline:1px solid var(--ink);outline-offset:4px;padding:22px 26px}.price p{margin:0}.price b{display:block;font-size:clamp(48px,6vw,72px);line-height:1.1;color:var(--hot);letter-spacing:-.03em;margin:8px 0}
+.limits{margin:28px 0}.limits b{font-size:44px;line-height:1.1;font-weight:800}
+.weeks{list-style:none;margin:0;padding:0}.weeks li{display:grid;grid-template-columns:130px 1fr;gap:20px;border-top:2px solid var(--ink);border-bottom:0;padding:18px 0}.weeks>li>b{font-size:21px;line-height:1.1;color:var(--hot)}.weeks p{margin:0}
+.plans{display:grid;grid-template-columns:1fr 1fr;gap:clamp(20px,3vw,36px);margin-top:36px}.plans article{border:2px solid var(--line);padding:26px 28px}.plans .now{border-color:var(--ink);background:var(--sea)}.plans h2{margin:4px 0 10px}.plans article>p{margin:0}.plans article>b{font-size:clamp(26px,3vw,36px);line-height:1.15}.plans ul{margin:14px 0 20px}.plans .now li{border-color:var(--ink)}
+.calc{margin-bottom:32px}.calc label{font-weight:600;display:block}.calc input{width:100%;height:44px;accent-color:var(--hot)}.calc output{display:flex;flex-wrap:wrap;gap:4px 32px;font-size:22px}.calc output b{color:var(--hot)}
+.smap{width:100%;height:auto;background:var(--land);border:2px solid var(--ink)}.smap .sq{fill:none;stroke:var(--ink);stroke-width:3;stroke-dasharray:14 10}.smap .fix{fill:var(--hot);fill-opacity:.55}.smap .true{stroke:var(--ink);stroke-width:5}.smap .off{stroke:var(--hot);stroke-width:4}.smap .rec{fill:var(--ink)}.smap text{fill:var(--ink);font:800 26px Overpass,sans-serif}.smap .bar{stroke:var(--ink);stroke-width:5}
+.clip{display:grid;grid-template-columns:76px 190px minmax(0,1fr);gap:18px;align-items:center;border-top:1px solid var(--line);padding:10px 0}.clip b,.clip span{display:block}.clip span{font-size:14px;color:var(--soft)}.clip svg{width:100%;height:58px}.clip path{stroke:#dfe9e6;stroke-width:.8;fill:none}.clip .t{stroke:var(--hot);stroke-width:1.2}.clip button{background:#eef3ee;color:var(--deep);padding-inline:12px}.clip button:hover{background:var(--hot)}.next{margin-top:1.4em}
+summary{cursor:pointer;font-weight:600;padding:10px 0}.runs{max-width:420px}
+@media(max-width:860px){.offer,.plans{grid-template-columns:minmax(0,1fr)}.weeks li{grid-template-columns:80px 1fr}.clip{grid-template-columns:70px 1fr}.clip svg{grid-column:1/-1}}

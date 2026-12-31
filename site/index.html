@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Sound Monitor</title>
-<meta name="description" content="Sound Monitor uses several sensors to find where a gunshot, chainsaw or vehicle is. Working simulation; field trial comes next.">
+<meta name="description" content="Sound Monitor uses several sensors to find where a gunshot or a chainsaw is. Working simulation; field trial comes next.">
 <meta property="og:title" content="Sound Monitor">
 <meta property="og:description" content="Several sensors hear the same sound. The differences in arrival time show where it came from.">
 <meta property="og:type" content="website">
@@ -16,6 +16,7 @@
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
+<nav class="top" aria-label="Main"><a class="brand" href="./">Sound Monitor</a><a href="trial/">Trial</a><a href="sample/">Sample report</a><a href="pricing/">Prices</a><a href="partners/">Partners</a></nav>
 <header class="hero" id="top">
   <canvas id="map" tabindex="0" role="img" aria-label="Contour map with nine sensors. Click it to make a sound; the page computes where it came from."></canvas>
   <div class="panel">
@@ -33,12 +34,9 @@
 <main>
 <section class="band night" id="video">
   <div class="wrap">
-    <h2>The full application in under two minutes</h2>
-    <video controls preload="none" playsinline poster="media/control.jpg" width="1280" height="720">
-      <source src="media/sound-monitor-demo.mp4" type="video/mp4">
-      <track kind="captions" srclang="en" label="English" src="media/sound-monitor-demo.vtt">
-    </video>
-    <p>Everything in the video is simulated. There are no real sensors yet.</p>
+    <h2>See it in about a minute</h2>
+    <video controls preload="none" playsinline poster="media/trial.jpg" width="1280" height="720"><source src="media/sound-monitor-trial.mp4" type="video/mp4"><track kind="captions" srclang="en" label="English" src="media/sound-monitor-trial.vtt"></video>
+    <p>Everything in the film is simulated. There are no real sensors yet.</p>
   </div>
 </section>
 
@@ -47,7 +45,7 @@
     <h2>What it does with each kind of sound</h2>
     <div class="three">
       <article><h3>Gunshot</h3><p>A shot has a sharp start. Each sensor sends only the time, the type and the level. The audio stays on the sensor.</p></article>
-      <article><h3>Chainsaw or vehicle</h3><p>An engine has no sharp start. The server compares 14-second clips from all sensors and finds how much later the same sound arrives at each one.</p></article>
+      <article><h3>Chainsaw</h3><p>An engine has no sharp start. The server compares 14-second clips from all sensors and finds how much later the same sound arrives at each one.</p></article>
       <article><h3>Not sure</h3><p>If two distant places are almost equally likely, it shows no location, only the sensor that heard the sound loudest. A team sent the wrong way is worse than no answer.</p></article>
     </div>
   </div>
@@ -92,7 +90,7 @@
         <li><b>No real recordings.</b> The method has been tested only on artificial sound.</li>
         <li><b>Chainsaws at a distance.</b> The biggest assumption is that distant sensors hear an engine similarly enough to compare.</li>
         <li><b>Towns.</b> Buildings and the echo between them are not modelled, so results there will be worse than the simulation shows.</li>
-        <li><b>Moving vehicles.</b> In the simulation a vehicle stands still.</li>
+        <li><b>Vehicles.</b> The system usually recognises a vehicle that it hears, but rarely finds the place, even when the vehicle stands still.</li>
         <li><b>Sound type.</b> It is recognised by rules, not by a trained model. That needs field recordings first.</li>
       </ul>
       <div>
@@ -104,6 +102,7 @@
           <dt>0</dt><dd>locations wrong by more than 300 m</dd>
         </dl>
         <p>The program that processes the recordings and grades the trial is already written.</p>
+        <p class="row"><a class="button" href="trial/">See the four-week trial</a><a href="sample/">Sample report</a></p>
       </div>
     </div>
   </div>
@@ -112,9 +111,8 @@
 <section class="band ask">
   <div class="wrap">
     <h2>Do you look after a forest, a reserve or a facility?</h2>
-    <p>We are looking for a site for the first field trial. Tell us what you need to hear, and how large the area is.</p>
-    <a class="button" href="https://github.com/srdjan-ethernal/sound-monitor/issues/new">Write to us on GitHub</a>
-    <p class="small">Messages there are public and need a GitHub account. Please do not post exact locations of sensitive sites.</p>
+    <p>A four-week trial costs €6,000. If the results miss the limits we agree on first, you get all of it back.</p>
+    <p class="row"><a class="button" href="trial/">How the trial works</a><a href="pricing/">Prices</a><a href="partners/">Know a forest? Half of its trial is yours</a></p>
   </div>
 </section>
 </main>

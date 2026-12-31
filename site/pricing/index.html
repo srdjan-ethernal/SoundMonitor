@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Prices | Sound Monitor</title>
+<meta name="description" content="A four-week trial for €6,000 with a money-back guarantee, and planned prices for live monitoring.">
+<meta property="og:title" content="Prices"><meta property="og:description" content="A four-week trial for €6,000 with a money-back guarantee, and planned prices for live monitoring."><meta property="og:type" content="website"><meta property="og:url" content="https://srdjan-ethernal.github.io/sound-monitor/pricing/"><meta property="og:image" content="https://srdjan-ethernal.github.io/sound-monitor/media/trial.jpg">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%2313242e'/%3E%3Cg fill='none' stroke='%23ff4fae' stroke-width='2.5'%3E%3Ccircle cx='16' cy='16' r='5'/%3E%3Ccircle cx='16' cy='16' r='11'/%3E%3C/g%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap"><link rel="stylesheet" href="../style.css">
+</head>
+<body>
+<nav class="top" aria-label="Main"><a class="brand" href="../">Sound Monitor</a><a href="../trial/">Trial</a><a href="../sample/">Sample report</a><a href="../pricing/" aria-current=page>Prices</a><a href="../partners/">Partners</a></nav>
+<main><section class="band open"><div class="wrap"><h1>Prices</h1><p>You start with a trial. Live monitoring comes after it, and only if the trial worked at your site.</p>
+<div class="plans"><article class="now"><p>Available now</p><h2>Trial</h2><b>€6,000</b><p>Once, for four weeks at one site.</p><ul><li>Recorders, field work and processing</li><li>A report with a recommended number of sensors</li><li>All of it back if we miss the agreed limits</li><li>Taken off the price if you go on</li></ul><a class="button" href="../trial/">How the trial works</a></article>
+<article><p>Planned, not on sale yet</p><h2>Live monitoring</h2><b>€4,500 + €690 per sensor</b><p>Once, for setup and equipment. Then €25 per sensor a month.</p><ul><li>Alarms with a place on the map, for the control room and for phones</li><li>Mobile data and software updates</li><li>Replacement of sensors that fail</li><li>At least 8 sensors, one-year agreement</li></ul></article></div></div></section><section class="band land"><div class="wrap"><h2>What live monitoring would cost you</h2><div class="calc"><label for="n">Number of sensors</label><input id="n" type="range" min="8" max="60" value="20"><output id="o" for="n"><b>20 sensors</b></output></div>
+<div class="scroll"><table><thead><tr><th>Example: hilly forest, 3×3 km</th><th>Sensors</th><th>Once</th><th>Per year</th></tr></thead><tbody><tr><td>Gunshots</td><td>13</td><td>€13,470</td><td>€3,900</td></tr><tr><td>Chainsaws</td><td>20</td><td>€18,300</td><td>€6,000</td></tr></tbody></table></div>
+<p class="small">The number of sensors comes from a simulation. The trial shows how many your site needs. The live sensors are not built yet, so these prices can still change. Towns are priced separately, because buildings and echo are not solved.</p></div></section><section class="band ask"><div class="wrap"><h2>Not sure what you need?</h2><p>Write what you want to hear and how large the area is.</p><a class="button" href="https://github.com/srdjan-ethernal/sound-monitor/issues/new">Write to us on GitHub</a><p class="small">Messages there are public and need a GitHub account. Please leave out exact locations and names of people.</p></div></section></main>
+<footer class="band"><div class="wrap"><b>Sound Monitor</b><span>Working simulation. Prices without VAT.</span><a class="src" href="https://github.com/srdjan-ethernal/SoundMonitor">Source code</a><a href="../">Home</a></div></footer>
+<script>{const n=document.getElementById('n'),o=document.getElementById('o'),f=x=>'€'+x.toLocaleString('en-US'),d=()=>{const k=+n.value;o.innerHTML=`<b>${k} sensors</b><span>${f(4500+k*690)} once</span><span>${f(k*25)} a month</span>`};n.addEventListener('input',d);d()}</script>
+</body>
+</html>
